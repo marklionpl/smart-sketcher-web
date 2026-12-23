@@ -225,6 +225,10 @@ async function prepareCurrentImage() {
   } catch (error) {
     if (token !== prepareToken) return;
     preparedPayload = null;
+    // Don't leave the previous picture on screen as if it were this one.
+    previewArea.classList.add("hidden");
+    dropZone.classList.remove("hidden");
+    setStatus(sendStatus, "");
     setStatus(pictureStatus, (error && error.message) || t.pictureFail, "bad");
   } finally {
     if (token === prepareToken) {
