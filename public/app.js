@@ -380,7 +380,11 @@ dropZone.addEventListener("keydown", (event) => {
     dropZone.classList.remove("is-dragover");
   });
 });
-dropZone.addEventListener("drop", (event) => {
+// Accept drops anywhere. The drop zone is hidden once a picture is loaded, and
+// the browser would otherwise leave the page to open the dropped file.
+window.addEventListener("dragover", (event) => event.preventDefault());
+window.addEventListener("drop", (event) => {
+  event.preventDefault();
   const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
   handleFileChoice(file);
 });
