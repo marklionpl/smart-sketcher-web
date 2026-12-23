@@ -1,5 +1,13 @@
 import { BleProjector, isWebBluetoothSupported } from "./ble-projector.js";
-import { NATIVE_HEIGHT, NATIVE_WIDTH, prepareImageFromFile } from "./image-processor.js";
+import {
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  prepareImageFromFile,
+  prepareImageFromUrl,
+  processPreparedRgba,
+} from "./image-processor.js";
+
+const OFFLINE_CACHE_NAME = "smart-sketcher-v4";
 
 const STRINGS = {
   en: {
@@ -22,6 +30,20 @@ const STRINGS = {
     picturePreparing: "Preparing picture locally in your browser…",
     pictureInvalidType: "Please choose an image file (PNG, JPG, WEBP, GIF, or BMP).",
     pictureFail: "Could not prepare this picture.",
+    pictureUpdateFail: "Could not update image style.",
+    modeLabels: { original: "Original", outline: "Outline", sketch: "Sketch" },
+    strengthLabel: "Line strength",
+    modalClose: "Close",
+    libraryTab: (count) => `Ready Drawings (${count})`,
+    categoryAll: "All",
+    libraryEmpty: "No drawings match your search.",
+    libraryLoadFail: "Could not load the drawing library right now.",
+    difficultyLabels: { easy: "Easy", medium: "Medium", detailed: "Detailed" },
+    saveOfflineBtn: (count, kb) => (kb ? `Save all ${count} for offline (~${kb} KB)` : `Save all ${count} for offline`),
+    saveOfflineProgress: (done, total) => `Saving ${done}/${total}…`,
+    saveOfflineDone: "Saved for offline ✓",
+    saveOfflineDoneNote: "Available even in Airplane Mode.",
+    saveOfflineFail: (failed) => `Could not save ${failed} drawing(s). Try again online.`,
     sendReady: "Ready to send.",
     sendNeedProjector: "Picture is ready. Connect your projector to send.",
     sendInProgress: "Sending picture to projector…",
@@ -56,6 +78,20 @@ const STRINGS = {
     picturePreparing: "Przygotowywanie obrazka lokalnie w przeglądarce…",
     pictureInvalidType: "Wybierz plik graficzny (PNG, JPG, WEBP, GIF lub BMP).",
     pictureFail: "Nie udało się przygotować tego obrazka.",
+    pictureUpdateFail: "Nie udało się zmienić stylu obrazka.",
+    modeLabels: { original: "Oryginał", outline: "Kontur", sketch: "Szkic" },
+    strengthLabel: "Wyrazistość linii",
+    modalClose: "Zamknij",
+    libraryTab: (count) => `Gotowe rysunki (${count})`,
+    categoryAll: "Wszystkie",
+    libraryEmpty: "Brak rysunków pasujących do wyszukiwania.",
+    libraryLoadFail: "Nie udało się teraz wczytać biblioteki rysunków.",
+    difficultyLabels: { easy: "Łatwy", medium: "Średni", detailed: "Dokładny" },
+    saveOfflineBtn: (count, kb) => (kb ? `Zapisz ${count} offline (~${kb} KB)` : `Zapisz ${count} offline`),
+    saveOfflineProgress: (done, total) => `Zapisywanie ${done}/${total}…`,
+    saveOfflineDone: "Zapisano offline ✓",
+    saveOfflineDoneNote: "Dostępne także w trybie samolotowym.",
+    saveOfflineFail: (failed) => `Nie udało się zapisać ${failed} rysunku(ów). Spróbuj ponownie online.`,
     sendReady: "Gotowe do wysłania.",
     sendNeedProjector: "Obrazek jest gotowy. Połącz projektor, aby wysłać.",
     sendInProgress: "Wysyłanie obrazka do projektora…",
@@ -88,13 +124,34 @@ const disconnectButton = $("disconnect-button");
 const showAllBtButton = $("show-all-bt-button");
 const connectStatus = $("connect-status");
 
+const pickerTabButtons = [...document.querySelectorAll("[data-picker-tab]")];
+const libraryTabButton = $("tab-library");
+const libraryPanel = $("library-panel");
+const uploadPanel = $("upload-panel");
+const librarySearch = $("library-search");
+const categoryStrip = $("category-strip");
+const libraryGrid = $("library-grid");
+const libraryEmpty = $("library-empty");
+const saveOfflineButton = $("save-offline-button");
+const offlinePackStatus = $("offline-pack-status");
+
 const dropZone = $("drop-zone");
 const fileInput = $("file-input");
 const previewArea = $("preview-area");
 const previewCanvas = $("preview-canvas");
 const fileNameLabel = $("file-name");
+const modeButtons = [...document.querySelectorAll("[data-mode]")];
+const strengthRow = $("strength-row");
+const strengthSlider = $("strength-slider");
+const strengthValue = $("strength-value");
 const rotateButton = $("rotate-button");
+const backToLibraryButton = $("back-to-library-button");
+const changePictureLabel = $("change-picture-label");
 const pictureStatus = $("picture-status");
+
+const modelModal = $("model-modal");
+const openModelModalButtons = [...document.querySelectorAll("[data-open-model-modal]")];
+const closeModelModalButtons = [...document.querySelectorAll("[data-close-model-modal]")];
 
 const sendButton = $("send-button");
 const cancelButton = $("cancel-button");
@@ -106,8 +163,17 @@ const sendStatus = $("send-status");
 const actionButtons = [...document.querySelectorAll("[data-action]")];
 const actionStatus = $("action-status");
 
-let selectedFile = null;
+let selectedSource = null;
+let libraryManifest = null;
+let activeTab = "library";
+let activeCategory = "all";
+let searchQuery = "";
+let offlineSaving = false;
+let offlineSaved = false;
 let rotationTurns = 0;
+let sourceRgba = null;
+let imageMode = "original";
+let lineStrength = 50;
 let preparedPayload = null;
 let transferAbortController = null;
 let prepareToken = 0;
@@ -176,7 +242,45 @@ function syncUi() {
   showAllBtButton.disabled = !supported || busy;
   showAllBtButton.classList.toggle("hidden", connected);
 
-  rotateButton.disabled = !selectedFile || transferring;
+  const hasSource = Boolean(sourceRgba);
+  modeButtons.forEach((button) => {
+    const active = button.dataset.mode === imageMode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.disabled = !hasSource || transferring;
+  });
+
+  const showStrength = imageMode === "outline" || imageMode === "sketch";
+  if (strengthRow) strengthRow.classList.toggle("hidden", !showStrength);
+  if (strengthSlider) {
+    strengthSlider.value = String(lineStrength);
+    strengthSlider.disabled = !hasSource || transferring;
+  }
+  if (strengthValue) {
+    strengthValue.textContent = String(lineStrength);
+  }
+
+  rotateButton.disabled = !selectedSource || transferring;
+  if (backToLibraryButton) {
+    backToLibraryButton.classList.toggle("hidden", !selectedSource || selectedSource.type !== "library");
+    backToLibraryButton.disabled = transferring;
+  }
+  if (changePictureLabel) {
+    changePictureLabel.classList.toggle("hidden", Boolean(selectedSource && selectedSource.type === "library"));
+  }
+  if (saveOfflineButton && libraryManifest) {
+    const count = libraryManifest.items.length;
+    const kb = libraryManifest.packSizeBytes > 0
+      ? Math.max(1, Math.round(libraryManifest.packSizeBytes / 1024))
+      : 0;
+    if (offlineSaved) {
+      saveOfflineButton.textContent = t.saveOfflineDone;
+      saveOfflineButton.disabled = true;
+    } else if (!offlineSaving) {
+      saveOfflineButton.textContent = t.saveOfflineBtn(count, kb);
+      saveOfflineButton.disabled = false;
+    }
+  }
 
   sendButton.disabled = !connected || !preparedPayload || busy;
   cancelButton.classList.toggle("hidden", !transferring);
@@ -200,22 +304,283 @@ function renderPreview(previewRgba) {
   ctx.putImageData(imageData, 0, 0);
 }
 
+function localizedText(value, fallback = "") {
+  if (!value) return fallback;
+  if (typeof value === "string") return value;
+  return value[lang] || value.en || value.pl || fallback;
+}
+
+function setActiveTab(tab, { revealPanel = true } = {}) {
+  activeTab = tab === "upload" ? "upload" : "library";
+  pickerTabButtons.forEach((button) => {
+    const selected = button.dataset.pickerTab === activeTab;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-selected", String(selected));
+  });
+  if (revealPanel) {
+    previewArea.classList.add("hidden");
+    if (libraryPanel) libraryPanel.classList.toggle("hidden", activeTab !== "library");
+    if (uploadPanel) uploadPanel.classList.toggle("hidden", activeTab !== "upload");
+    if (activeTab === "upload") dropZone.classList.remove("hidden");
+    setStatus(pictureStatus, "");
+  }
+}
+
+function getItemTagsText(item) {
+  if (!item || !item.tags) return "";
+  if (Array.isArray(item.tags)) return item.tags.join(" ");
+  const enTags = Array.isArray(item.tags.en) ? item.tags.en : [];
+  const plTags = Array.isArray(item.tags.pl) ? item.tags.pl : [];
+  return [...enTags, ...plTags].join(" ");
+}
+
+function renderCategories() {
+  if (!categoryStrip || !libraryManifest) return;
+  categoryStrip.textContent = "";
+
+  const entries = [
+    { id: "all", label: t.categoryAll },
+    ...libraryManifest.categories.map((cat) => ({
+      id: cat.id,
+      label: localizedText(cat.title || cat.name || cat.label, cat.id),
+    })),
+  ];
+
+  entries.forEach((entry) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "category-chip";
+    if (activeCategory === entry.id) chip.classList.add("is-active");
+    chip.textContent = entry.label;
+    chip.setAttribute("aria-pressed", String(activeCategory === entry.id));
+    chip.addEventListener("click", () => {
+      activeCategory = entry.id;
+      renderCategories();
+      renderLibraryGrid();
+    });
+    categoryStrip.appendChild(chip);
+  });
+}
+
+function renderLibraryGrid() {
+  if (!libraryGrid || !libraryManifest) return;
+  const query = searchQuery.trim().toLowerCase();
+  const filtered = libraryManifest.items.filter((item) => {
+    if (activeCategory !== "all" && item.category !== activeCategory) return false;
+    if (!query) return true;
+    const titleEn = (item.title && item.title.en) || "";
+    const titlePl = (item.title && item.title.pl) || "";
+    const haystack = `${titleEn} ${titlePl} ${getItemTagsText(item)}`.toLowerCase();
+    return haystack.includes(query);
+  });
+
+  libraryGrid.textContent = "";
+  const selectedId = selectedSource && selectedSource.type === "library"
+    ? selectedSource.item.id
+    : null;
+
+  filtered.forEach((item) => {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "drawing-card";
+    if (item.id === selectedId) card.classList.add("is-selected");
+    card.dataset.drawingId = item.id;
+
+    const img = document.createElement("img");
+    img.className = "drawing-card__thumb";
+    img.src = item.thumb || item.src;
+    img.alt = localizedText(item.title, item.id);
+    img.width = 160;
+    img.height = 128;
+    img.loading = "lazy";
+    img.decoding = "async";
+
+    const title = document.createElement("span");
+    title.className = "drawing-card__title";
+    title.textContent = localizedText(item.title, item.id);
+
+    const meta = document.createElement("span");
+    meta.className = "drawing-card__meta";
+    const difficulty = item.difficulty || "easy";
+    const dot = document.createElement("span");
+    dot.className = `difficulty-dot difficulty-dot--${difficulty}`;
+    dot.setAttribute("aria-hidden", "true");
+    const diffLabel = document.createElement("span");
+    diffLabel.textContent = t.difficultyLabels[difficulty] || difficulty;
+    meta.append(dot, diffLabel);
+
+    card.append(img, title, meta);
+    card.addEventListener("click", () => handleLibraryChoice(item));
+    libraryGrid.appendChild(card);
+  });
+
+  if (libraryEmpty) {
+    libraryEmpty.textContent = t.libraryEmpty;
+    libraryEmpty.classList.toggle("hidden", filtered.length > 0);
+  }
+}
+
+async function checkOfflinePackStatus() {
+  if (!libraryManifest || !("caches" in window)) return;
+  try {
+    const cache = await caches.open(OFFLINE_CACHE_NAME);
+    const urls = libraryManifest.items.map((item) => item.src);
+    const checks = await Promise.all(urls.map((url) => cache.match(url)));
+    offlineSaved = urls.length > 0 && checks.every(Boolean);
+    if (offlinePackStatus) {
+      offlinePackStatus.textContent = offlineSaved ? t.saveOfflineDoneNote : "";
+    }
+    syncUi();
+  } catch {
+    // Ignore cache inspection errors.
+  }
+}
+
+async function loadLibraryManifest() {
+  if (!libraryGrid) return;
+  try {
+    const response = await fetch("/library/manifest.json");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data || !Array.isArray(data.items) || !Array.isArray(data.categories)) {
+      throw new Error("Invalid manifest format");
+    }
+    libraryManifest = data;
+    if (libraryTabButton) {
+      libraryTabButton.textContent = t.libraryTab(data.items.length);
+    }
+    renderCategories();
+    renderLibraryGrid();
+    syncUi();
+    checkOfflinePackStatus();
+  } catch {
+    if (libraryEmpty) {
+      libraryEmpty.textContent = t.libraryLoadFail;
+      libraryEmpty.classList.remove("hidden");
+    }
+  }
+}
+
+async function cacheUrlsDirectly(urls, onProgress) {
+  const cache = await caches.open(OFFLINE_CACHE_NAME);
+  let done = 0;
+  let failed = 0;
+  for (const url of urls) {
+    try {
+      const existing = await cache.match(url);
+      if (!existing) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await cache.put(url, res);
+      }
+    } catch {
+      failed += 1;
+    }
+    done += 1;
+    if (onProgress) onProgress(done, urls.length);
+  }
+  return { cached: urls.length - failed, total: urls.length, failed };
+}
+
+function sendCacheUrlsToSw(worker, urls, onProgress) {
+  return new Promise((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => {
+      reject(new Error("SW cache timeout"));
+    }, 30000);
+    channel.port1.onmessage = (event) => {
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.type === "CACHE_PROGRESS" && onProgress) {
+        onProgress(msg.done, msg.total);
+      } else if (msg.type === "CACHE_DONE") {
+        clearTimeout(timer);
+        resolve(msg);
+      }
+    };
+    worker.postMessage({ type: "CACHE_URLS", urls }, [channel.port2]);
+  });
+}
+
+async function handleSaveOfflinePack() {
+  if (!libraryManifest || offlineSaving || offlineSaved) return;
+  offlineSaving = true;
+  const urls = [
+    "/library/manifest.json",
+    ...libraryManifest.items.map((item) => item.src),
+  ];
+  const uniqueUrls = [...new Set(urls)];
+  if (saveOfflineButton) {
+    saveOfflineButton.disabled = true;
+    saveOfflineButton.textContent = t.saveOfflineProgress(0, uniqueUrls.length);
+  }
+  if (offlinePackStatus) offlinePackStatus.textContent = "";
+
+  const onProgress = (done, total) => {
+    if (saveOfflineButton) {
+      saveOfflineButton.textContent = t.saveOfflineProgress(done, total);
+    }
+  };
+
+  try {
+    let result = null;
+    if ("serviceWorker" in navigator) {
+      let worker = navigator.serviceWorker.controller;
+      if (!worker) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        worker = reg && reg.active;
+      }
+      if (worker) {
+        try {
+          result = await sendCacheUrlsToSw(worker, uniqueUrls, onProgress);
+        } catch {
+          result = null;
+        }
+      }
+    }
+    if (!result) {
+      result = await cacheUrlsDirectly(uniqueUrls, onProgress);
+    }
+
+    if (result.failed === 0) {
+      offlineSaved = true;
+      if (offlinePackStatus) offlinePackStatus.textContent = t.saveOfflineDoneNote;
+    } else if (offlinePackStatus) {
+      offlinePackStatus.textContent = t.saveOfflineFail(result.failed);
+    }
+  } catch {
+    if (offlinePackStatus) offlinePackStatus.textContent = t.saveOfflineFail(uniqueUrls.length);
+  } finally {
+    offlineSaving = false;
+    syncUi();
+  }
+}
+
 async function prepareCurrentImage() {
-  if (!selectedFile) return;
+  if (!selectedSource) return;
   const token = ++prepareToken;
   preparedPayload = null;
+  sourceRgba = null;
   lastSendDone = false;
   setStatus(pictureStatus, t.picturePreparing);
   syncUi();
 
   try {
-    const result = await prepareImageFromFile(selectedFile, rotationTurns);
+    const options = { mode: imageMode, strength: lineStrength };
+    const result = selectedSource.type === "library"
+      ? await prepareImageFromUrl(selectedSource.item.src, rotationTurns, options)
+      : await prepareImageFromFile(selectedSource.file, rotationTurns, options);
     if (token !== prepareToken) return;
+    sourceRgba = result.sourceRgba;
     preparedPayload = result.payload;
     renderPreview(result.previewRgba);
+    if (libraryPanel) libraryPanel.classList.add("hidden");
+    if (uploadPanel) uploadPanel.classList.add("hidden");
     dropZone.classList.add("hidden");
     previewArea.classList.remove("hidden");
-    fileNameLabel.textContent = selectedFile.name;
+    fileNameLabel.textContent = selectedSource.type === "library"
+      ? localizedText(selectedSource.item.title, selectedSource.item.id)
+      : selectedSource.file.name;
     setStatus(pictureStatus, "");
     if (!transferring) {
       progressWrap.classList.add("hidden");
@@ -223,6 +588,7 @@ async function prepareCurrentImage() {
     }
   } catch (error) {
     if (token !== prepareToken) return;
+    sourceRgba = null;
     preparedPayload = null;
     setStatus(pictureStatus, (error && error.message) || t.pictureFail, "bad");
   } finally {
@@ -232,14 +598,48 @@ async function prepareCurrentImage() {
   }
 }
 
+function reprocessCachedImage() {
+  if (!sourceRgba || transferring) return;
+  try {
+    const result = processPreparedRgba(sourceRgba, {
+      mode: imageMode,
+      strength: lineStrength,
+    });
+    preparedPayload = result.payload;
+    lastSendDone = false;
+    renderPreview(result.previewRgba);
+    setStatus(pictureStatus, "");
+    progressWrap.classList.add("hidden");
+    setStatus(sendStatus, projector.connected ? t.sendReady : t.sendNeedProjector);
+  } catch (error) {
+    setStatus(pictureStatus, (error && error.message) || t.pictureUpdateFail, "bad");
+  }
+  syncUi();
+}
+
+function handleLibraryChoice(item) {
+  if (!item || transferring) return;
+  setActiveTab("library", { revealPanel: false });
+  selectedSource = { type: "library", item };
+  rotationTurns = 0;
+  imageMode = "outline";
+  lineStrength = 50;
+  renderLibraryGrid();
+  prepareCurrentImage();
+}
+
 function handleFileChoice(file) {
   if (!file) return;
   if (file.type && !file.type.startsWith("image/")) {
     setStatus(pictureStatus, t.pictureInvalidType, "bad");
     return;
   }
-  selectedFile = file;
+  setActiveTab("upload", { revealPanel: false });
+  selectedSource = { type: "upload", file };
   rotationTurns = 0;
+  imageMode = "original";
+  lineStrength = 50;
+  renderLibraryGrid();
   prepareCurrentImage();
 }
 
@@ -382,11 +782,88 @@ fileInput.addEventListener("change", (event) => {
   handleFileChoice(file);
 });
 
+modeButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    const nextMode = button.dataset.mode;
+    if (!nextMode || nextMode === imageMode || !sourceRgba || transferring) return;
+    imageMode = nextMode;
+    reprocessCachedImage();
+  });
+});
+
+if (strengthSlider) {
+  strengthSlider.addEventListener("input", () => {
+    if (!sourceRgba || transferring) return;
+    const nextStrength = Number(strengthSlider.value);
+    if (!Number.isFinite(nextStrength)) return;
+    lineStrength = Math.max(0, Math.min(100, Math.round(nextStrength)));
+    if (strengthValue) strengthValue.textContent = String(lineStrength);
+    reprocessCachedImage();
+  });
+}
+
+pickerTabButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    const tab = button.dataset.pickerTab;
+    if (!tab) return;
+    setActiveTab(tab, { revealPanel: true });
+  });
+});
+
+if (librarySearch) {
+  librarySearch.addEventListener("input", () => {
+    searchQuery = librarySearch.value || "";
+    renderLibraryGrid();
+  });
+}
+
+if (saveOfflineButton) {
+  saveOfflineButton.addEventListener("click", handleSaveOfflinePack);
+}
+
+if (backToLibraryButton) {
+  backToLibraryButton.addEventListener("click", () => {
+    setActiveTab("library", { revealPanel: true });
+  });
+}
+
 rotateButton.addEventListener("click", () => {
-  if (!selectedFile || transferring) return;
+  if (!selectedSource || transferring) return;
   rotationTurns = (rotationTurns + 1) % 4;
   prepareCurrentImage();
 });
+
+if (modelModal) {
+  openModelModalButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      if (typeof modelModal.showModal === "function") {
+        if (!modelModal.open) modelModal.showModal();
+      } else {
+        modelModal.setAttribute("open", "");
+      }
+    });
+  });
+
+  closeModelModalButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      if (typeof modelModal.close === "function") {
+        modelModal.close();
+      } else {
+        modelModal.removeAttribute("open");
+      }
+    });
+  });
+
+  modelModal.addEventListener("click", (event) => {
+    if (event.target === modelModal) {
+      if (typeof modelModal.close === "function") {
+        modelModal.close();
+      } else {
+        modelModal.removeAttribute("open");
+      }
+    }
+  });
+}
 
 sendButton.addEventListener("click", handleSend);
 cancelButton.addEventListener("click", handleCancel);
@@ -404,3 +881,4 @@ if ("serviceWorker" in navigator) {
 }
 
 syncUi();
+loadLibraryManifest();

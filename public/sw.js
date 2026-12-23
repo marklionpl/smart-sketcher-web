@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-sketcher-v2";
+const CACHE_NAME = "smart-sketcher-v4";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
@@ -9,9 +9,11 @@ const PRECACHE_URLS = [
   "/ble-projector.js",
   "/image-processor.js",
   "/manifest.webmanifest",
+  "/library/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon.svg",
+  "/icons/models-silhouettes.svg",
   "/fonts/inter-latin-400-normal.woff2",
   "/fonts/inter-latin-500-normal.woff2",
   "/fonts/inter-latin-600-normal.woff2",
@@ -44,6 +46,57 @@ self.addEventListener("activate", (event) => {
     )
   );
   self.clients.claim();
+});
+
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.type !== "CACHE_URLS" || !Array.isArray(data.urls)) return;
+  const port = event.ports && event.ports[0];
+
+  const validUrls = data.urls.filter((rawUrl) => {
+    if (typeof rawUrl !== "string") return false;
+    try {
+      const parsed = new URL(rawUrl, self.location.origin);
+      return parsed.origin === self.location.origin;
+    } catch {
+      return false;
+    }
+  });
+
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      let done = 0;
+      let failed = 0;
+      const total = validUrls.length;
+
+      for (const rawUrl of validUrls) {
+        try {
+          const existing = await cache.match(rawUrl);
+          if (!existing) {
+            const response = await fetch(rawUrl);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await cache.put(rawUrl, response);
+          }
+        } catch {
+          failed += 1;
+        }
+        done += 1;
+        if (port) {
+          port.postMessage({ type: "CACHE_PROGRESS", done, total });
+        }
+      }
+
+      if (port) {
+        port.postMessage({
+          type: "CACHE_DONE",
+          cached: total - failed,
+          total,
+          failed,
+        });
+      }
+    })()
+  );
 });
 
 self.addEventListener("fetch", (event) => {

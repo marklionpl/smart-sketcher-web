@@ -1,0 +1,676 @@
+{
+  "version": 1,
+  "packSizeBytes": 33228,
+  "categories": [
+    {
+      "id": "dinosaurs",
+      "title": {
+        "en": "Dinosaurs",
+        "pl": "Dinozaury"
+      }
+    },
+    {
+      "id": "pets-farm",
+      "title": {
+        "en": "Pets & Farm",
+        "pl": "Domowe i wiejskie"
+      }
+    },
+    {
+      "id": "wild-animals",
+      "title": {
+        "en": "Wild Animals",
+        "pl": "Dzikie zwierzęta"
+      }
+    },
+    {
+      "id": "ocean",
+      "title": {
+        "en": "Ocean",
+        "pl": "Ocean"
+      }
+    },
+    {
+      "id": "fantasy",
+      "title": {
+        "en": "Fantasy",
+        "pl": "Fantazja"
+      }
+    },
+    {
+      "id": "vehicles",
+      "title": {
+        "en": "Vehicles",
+        "pl": "Pojazdy"
+      }
+    },
+    {
+      "id": "space-robots",
+      "title": {
+        "en": "Space & Robots",
+        "pl": "Kosmos i roboty"
+      }
+    },
+    {
+      "id": "cute-food",
+      "title": {
+        "en": "Cute Food",
+        "pl": "Słodkości"
+      }
+    },
+    {
+      "id": "seasonal",
+      "title": {
+        "en": "Seasonal",
+        "pl": "Pory roku"
+      }
+    },
+    {
+      "id": "nature-sports",
+      "title": {
+        "en": "Nature & Sports",
+        "pl": "Natura i sport"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "dino-trex",
+      "category": "dinosaurs",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Friendly T-Rex",
+        "pl": "Przyjazny T-Rex"
+      },
+      "src": "/library/img/dino-trex.webp",
+      "thumb": "/library/img/dino-trex.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "dinosaur",
+        "dino",
+        "t-rex",
+        "trex",
+        "dinozaur",
+        "tyranozaur"
+      ]
+    },
+    {
+      "id": "dino-triceratops",
+      "category": "dinosaurs",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Triceratops",
+        "pl": "Triceratops"
+      },
+      "src": "/library/img/dino-triceratops.webp",
+      "thumb": "/library/img/dino-triceratops.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "dinosaur",
+        "dino",
+        "triceratops",
+        "horn",
+        "dinozaur",
+        "rogi"
+      ]
+    },
+    {
+      "id": "dino-brachiosaurus",
+      "category": "dinosaurs",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Long-Neck Dino",
+        "pl": "Długoszyi dinozaur"
+      },
+      "src": "/library/img/dino-brachiosaurus.webp",
+      "thumb": "/library/img/dino-brachiosaurus.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "dinosaur",
+        "dino",
+        "brachiosaurus",
+        "long neck",
+        "dinozaur",
+        "brachiozaur",
+        "długa szyja"
+      ]
+    },
+    {
+      "id": "pet-puppy",
+      "category": "pets-farm",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Happy Puppy",
+        "pl": "Wesoły szczeniak"
+      },
+      "src": "/library/img/pet-puppy.webp",
+      "thumb": "/library/img/pet-puppy.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "dog",
+        "puppy",
+        "pet",
+        "pies",
+        "piesek",
+        "szczeniak",
+        "szczeniaczek"
+      ]
+    },
+    {
+      "id": "pet-kitten",
+      "category": "pets-farm",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Cute Kitten",
+        "pl": "Słodki kotek"
+      },
+      "src": "/library/img/pet-kitten.webp",
+      "thumb": "/library/img/pet-kitten.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "cat",
+        "kitten",
+        "kitty",
+        "pet",
+        "kot",
+        "kotek",
+        "kociak"
+      ]
+    },
+    {
+      "id": "farm-cow",
+      "category": "pets-farm",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Smiling Cow",
+        "pl": "Uśmiechnięta krówka"
+      },
+      "src": "/library/img/farm-cow.webp",
+      "thumb": "/library/img/farm-cow.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "cow",
+        "farm",
+        "animal",
+        "krowa",
+        "krówka",
+        "farma",
+        "wieś"
+      ]
+    },
+    {
+      "id": "wild-lion",
+      "category": "wild-animals",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Friendly Lion",
+        "pl": "Przyjazny lew"
+      },
+      "src": "/library/img/wild-lion.webp",
+      "thumb": "/library/img/wild-lion.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "lion",
+        "wild",
+        "safari",
+        "mane",
+        "lew",
+        "lewek",
+        "grzywa",
+        "zwierzęta"
+      ]
+    },
+    {
+      "id": "wild-elephant",
+      "category": "wild-animals",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Baby Elephant",
+        "pl": "Słonik"
+      },
+      "src": "/library/img/wild-elephant.webp",
+      "thumb": "/library/img/wild-elephant.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "elephant",
+        "baby",
+        "safari",
+        "trunk",
+        "słoń",
+        "słonik",
+        "trąba"
+      ]
+    },
+    {
+      "id": "wild-fox",
+      "category": "wild-animals",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Woodland Fox",
+        "pl": "Lisek"
+      },
+      "src": "/library/img/wild-fox.webp",
+      "thumb": "/library/img/wild-fox.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "fox",
+        "forest",
+        "woodland",
+        "tail",
+        "lis",
+        "lisek",
+        "las",
+        "ogon"
+      ]
+    },
+    {
+      "id": "ocean-dolphin",
+      "category": "ocean",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Jumping Dolphin",
+        "pl": "Skaczący delfin"
+      },
+      "src": "/library/img/ocean-dolphin.webp",
+      "thumb": "/library/img/ocean-dolphin.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "dolphin",
+        "ocean",
+        "sea",
+        "water",
+        "delfin",
+        "delfinek",
+        "morze",
+        "ocean"
+      ]
+    },
+    {
+      "id": "ocean-turtle",
+      "category": "ocean",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Sea Turtle",
+        "pl": "Żółw morski"
+      },
+      "src": "/library/img/ocean-turtle.webp",
+      "thumb": "/library/img/ocean-turtle.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "turtle",
+        "sea",
+        "ocean",
+        "shell",
+        "żółw",
+        "żółwik",
+        "morze",
+        "skorupa"
+      ]
+    },
+    {
+      "id": "fantasy-unicorn",
+      "category": "fantasy",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Magical Unicorn",
+        "pl": "Magiczny jednorożec"
+      },
+      "src": "/library/img/fantasy-unicorn.webp",
+      "thumb": "/library/img/fantasy-unicorn.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "unicorn",
+        "horse",
+        "magic",
+        "fantasy",
+        "jednorożec",
+        "koń",
+        "magia",
+        "bajka"
+      ]
+    },
+    {
+      "id": "fantasy-dragon",
+      "category": "fantasy",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Baby Dragon",
+        "pl": "Mały smok"
+      },
+      "src": "/library/img/fantasy-dragon.webp",
+      "thumb": "/library/img/fantasy-dragon.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "dragon",
+        "wings",
+        "fantasy",
+        "magic",
+        "smok",
+        "smoczek",
+        "skrzydła",
+        "bajka"
+      ]
+    },
+    {
+      "id": "fantasy-castle",
+      "category": "fantasy",
+      "difficulty": "detailed",
+      "format": "raster",
+      "title": {
+        "en": "Fairy Castle",
+        "pl": "Bajkowy zamek"
+      },
+      "src": "/library/img/fantasy-castle.webp",
+      "thumb": "/library/img/fantasy-castle.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "castle",
+        "princess",
+        "tower",
+        "fairy",
+        "zamek",
+        "wieża",
+        "księżniczka",
+        "bajka"
+      ]
+    },
+    {
+      "id": "vehicle-firetruck",
+      "category": "vehicles",
+      "difficulty": "medium",
+      "format": "raster",
+      "title": {
+        "en": "Fire Truck",
+        "pl": "Wóz strażacki"
+      },
+      "src": "/library/img/vehicle-firetruck.webp",
+      "thumb": "/library/img/vehicle-firetruck.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "fire truck",
+        "firetruck",
+        "truck",
+        "ladder",
+        "vehicle",
+        "wóz strażacki",
+        "straż",
+        "auto",
+        "samochód",
+        "drabina"
+      ]
+    },
+    {
+      "id": "vehicle-excavator",
+      "category": "vehicles",
+      "difficulty": "detailed",
+      "format": "raster",
+      "title": {
+        "en": "Excavator",
+        "pl": "Koparka"
+      },
+      "src": "/library/img/vehicle-excavator.webp",
+      "thumb": "/library/img/vehicle-excavator.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "excavator",
+        "digger",
+        "construction",
+        "truck",
+        "vehicle",
+        "koparka",
+        "budowa",
+        "maszyna",
+        "pojazd"
+      ]
+    },
+    {
+      "id": "vehicle-airplane",
+      "category": "vehicles",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Airplane",
+        "pl": "Samolot"
+      },
+      "src": "/library/img/vehicle-airplane.webp",
+      "thumb": "/library/img/vehicle-airplane.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "airplane",
+        "plane",
+        "fly",
+        "sky",
+        "vehicle",
+        "samolot",
+        "samolocik",
+        "latanie",
+        "niebo"
+      ]
+    },
+    {
+      "id": "space-rocket",
+      "category": "space-robots",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Space Rocket",
+        "pl": "Rakieta kosmiczna"
+      },
+      "src": "/library/img/space-rocket.webp",
+      "thumb": "/library/img/space-rocket.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "rocket",
+        "space",
+        "ship",
+        "astronaut",
+        "rakieta",
+        "kosmos",
+        "statek"
+      ]
+    },
+    {
+      "id": "space-robot",
+      "category": "space-robots",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Friendly Robot",
+        "pl": "Przyjazny robot"
+      },
+      "src": "/library/img/space-robot.webp",
+      "thumb": "/library/img/space-robot.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "robot",
+        "toy",
+        "space",
+        "sci-fi",
+        "robot",
+        "robocik",
+        "kosmos",
+        "zabawka"
+      ]
+    },
+    {
+      "id": "food-cupcake",
+      "category": "cute-food",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Cupcake",
+        "pl": "Babeczka"
+      },
+      "src": "/library/img/food-cupcake.webp",
+      "thumb": "/library/img/food-cupcake.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "cupcake",
+        "cake",
+        "sweet",
+        "kawaii",
+        "cherry",
+        "babeczka",
+        "muffin",
+        "ciastko",
+        "słodkości",
+        "wisienka"
+      ]
+    },
+    {
+      "id": "food-icecream",
+      "category": "cute-food",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Ice Cream Cone",
+        "pl": "Lód w rożku"
+      },
+      "src": "/library/img/food-icecream.webp",
+      "thumb": "/library/img/food-icecream.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "ice cream",
+        "cone",
+        "sweet",
+        "summer",
+        "lód",
+        "lody",
+        "rożek",
+        "słodkości",
+        "lato"
+      ]
+    },
+    {
+      "id": "season-snowman",
+      "category": "seasonal",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Happy Snowman",
+        "pl": "Wesoły bałwanek"
+      },
+      "src": "/library/img/season-snowman.webp",
+      "thumb": "/library/img/season-snowman.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "snowman",
+        "winter",
+        "snow",
+        "christmas",
+        "bałwan",
+        "bałwanek",
+        "zima",
+        "śnieg",
+        "święta"
+      ]
+    },
+    {
+      "id": "season-pumpkin",
+      "category": "seasonal",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Smiling Pumpkin",
+        "pl": "Uśmiechnięta dynia"
+      },
+      "src": "/library/img/season-pumpkin.webp",
+      "thumb": "/library/img/season-pumpkin.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "pumpkin",
+        "autumn",
+        "fall",
+        "halloween",
+        "dynia",
+        "jesień",
+        "halloween"
+      ]
+    },
+    {
+      "id": "nature-butterfly",
+      "category": "nature-sports",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Butterfly",
+        "pl": "Motylek"
+      },
+      "src": "/library/img/nature-butterfly.webp",
+      "thumb": "/library/img/nature-butterfly.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "butterfly",
+        "insect",
+        "nature",
+        "wings",
+        "motyl",
+        "motylek",
+        "natura",
+        "skrzydła",
+        "lato"
+      ]
+    },
+    {
+      "id": "sport-soccer",
+      "category": "nature-sports",
+      "difficulty": "easy",
+      "format": "raster",
+      "title": {
+        "en": "Soccer Ball",
+        "pl": "Piłka nożna"
+      },
+      "src": "/library/img/sport-soccer.webp",
+      "thumb": "/library/img/sport-soccer.webp",
+      "stepsSrc": null,
+      "stepCount": 0,
+      "tags": [
+        "soccer",
+        "football",
+        "ball",
+        "sport",
+        "piłka",
+        "piłka nożna",
+        "futbol",
+        "sport"
+      ]
+    }
+  ]
+}

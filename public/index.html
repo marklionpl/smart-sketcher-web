@@ -81,6 +81,14 @@
           },
           {
             "@type": "Question",
+            "name": "Which smART sketcher models work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "smART sketcher Projector 2.0 (plastic cartridges and a 4-slot base tray) is confirmed and supported. smART sketcher 1.0 (bare SD card slot) likely works too but is untested. smART sketcher GO!, smART sketcher AI, and generic non-Bluetooth tracing projectors are not supported yet."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "Which phones and browsers work?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -159,7 +167,12 @@
   <main>
     <section class="hero">
       <div class="container">
-        <p class="hero__eyebrow">WEB BLUETOOTH · smART sketcher Projector 2.0</p>
+        <div class="hero__eyebrow-row">
+          <p class="hero__eyebrow">WEB BLUETOOTH · smART sketcher Projector 2.0</p>
+          <button type="button" class="link-button link-button--inline" data-open-model-modal>
+            Which model is this?
+          </button>
+        </div>
         <h1>Send your own pictures to a smART sketcher 2.0 — straight from your browser</h1>
         <p class="hero__lead">
           No app install, no account, and no cloud uploads. Pick a coloring page, photo, or outline and send it over Bluetooth directly from your phone or computer.
@@ -190,6 +203,9 @@
           </div>
           <p class="prep-text">
             Power on your <strong>smART sketcher Projector 2.0</strong> nearby and make sure Bluetooth is enabled on this device.
+            <button type="button" class="link-button link-button--inline" data-open-model-modal>
+              Which model is this?
+            </button>
           </p>
         </section>
 
@@ -225,17 +241,60 @@
             <h2 id="step-picture-title">Pick &amp; adjust a picture</h2>
           </div>
 
-          <div
-            id="drop-zone"
-            class="drop-zone"
-            tabindex="0"
-            role="button"
-            aria-label="Choose a picture from your device"
-          >
-            <p class="drop-zone__title">Tap or drop a photo, coloring page, or drawing</p>
-            <p class="drop-zone__hint">PNG, JPG, WEBP, GIF, or BMP — processed strictly on this device.</p>
-            <label for="file-input" class="btn btn--secondary">Choose Picture</label>
-            <input id="file-input" class="sr-only" type="file" accept="image/*">
+          <div class="segmented segmented--tabs" role="tablist" aria-label="Picture source">
+            <button
+              id="tab-library"
+              type="button"
+              class="segmented__btn is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="library-panel"
+              data-picker-tab="library"
+            >Ready Drawings (25)</button>
+            <button
+              id="tab-upload"
+              type="button"
+              class="segmented__btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="upload-panel"
+              data-picker-tab="upload"
+            >Your Own Picture</button>
+          </div>
+
+          <div id="library-panel" class="library-panel" role="tabpanel" aria-labelledby="tab-library">
+            <input
+              id="library-search"
+              class="library-search"
+              type="search"
+              placeholder="Search drawings…"
+              aria-label="Search drawings"
+              autocomplete="off"
+            >
+            <div id="category-strip" class="category-strip" role="group" aria-label="Drawing categories"></div>
+            <div id="library-grid" class="library-grid" aria-live="polite"></div>
+            <p id="library-empty" class="library-empty hidden">No drawings match your search.</p>
+            <div class="library-footer">
+              <button id="save-offline-button" type="button" class="btn btn--outline library-footer__btn" disabled>
+                Save all 25 for offline
+              </button>
+              <span id="offline-pack-status" class="library-footer__status" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+
+          <div id="upload-panel" class="hidden" role="tabpanel" aria-labelledby="tab-upload">
+            <div
+              id="drop-zone"
+              class="drop-zone"
+              tabindex="0"
+              role="button"
+              aria-label="Choose a picture from your device"
+            >
+              <p class="drop-zone__title">Tap or drop a photo, coloring page, or drawing</p>
+              <p class="drop-zone__hint">PNG, JPG, WEBP, GIF, or BMP — processed strictly on this device.</p>
+              <label for="file-input" class="btn btn--secondary">Choose Picture</label>
+              <input id="file-input" class="sr-only" type="file" accept="image/*">
+            </div>
           </div>
 
           <div id="preview-area" class="preview-area hidden">
@@ -249,11 +308,26 @@
             </div>
             <div class="preview-controls">
               <p id="file-name" class="file-name"></p>
+              <div class="segmented" role="group" aria-label="Image style">
+                <button type="button" class="segmented__btn is-active" data-mode="original" aria-pressed="true">Original</button>
+                <button type="button" class="segmented__btn" data-mode="outline" aria-pressed="false">Outline</button>
+                <button type="button" class="segmented__btn" data-mode="sketch" aria-pressed="false">Sketch</button>
+              </div>
+              <div id="strength-row" class="slider-row hidden">
+                <label for="strength-slider" class="slider-row__label">
+                  <span>Line strength</span>
+                  <output id="strength-value" class="slider-row__value" for="strength-slider">50</output>
+                </label>
+                <input id="strength-slider" class="slider-row__input" type="range" min="0" max="100" step="1" value="50">
+              </div>
               <div class="button-row">
                 <button id="rotate-button" type="button" class="btn btn--outline">
                   ↻ Rotate
                 </button>
-                <label for="file-input" class="btn btn--ghost">
+                <button id="back-to-library-button" type="button" class="btn btn--ghost hidden">
+                  ← Back to Drawings
+                </button>
+                <label id="change-picture-label" for="file-input" class="btn btn--ghost">
                   Change Picture
                 </label>
               </div>
@@ -359,7 +433,12 @@
         <div class="section__header">
           <p class="section__kicker">Compatibility</p>
           <h2 id="compat-title">Which devices and browsers work?</h2>
-          <p>This app uses the built-in Web Bluetooth standard to talk directly to your smART sketcher Projector 2.0.</p>
+          <p>
+            This app uses Web Bluetooth to talk directly to a <strong>smART sketcher Projector 2.0</strong> (1.0 likely works but is untested; GO!, AI, and non-Bluetooth projectors are not supported yet).
+            <button type="button" class="link-button link-button--inline" data-open-model-modal>
+              Which model is this?
+            </button>
+          </p>
         </div>
 
         <div class="grid-2">
@@ -402,6 +481,10 @@
             <p>Yes. No official app or sign-in is required. Once this page has loaded once, it is cached locally as a PWA and works offline — even in Airplane Mode with Bluetooth turned on.</p>
           </details>
           <details class="faq-item">
+            <summary>Which smART sketcher models work?<span aria-hidden="true">▾</span></summary>
+            <p>smART sketcher Projector 2.0 (plastic cartridges and a 4-slot base tray) is confirmed and supported. smART sketcher 1.0 (bare SD card slot) likely works too but is untested. smART sketcher GO!, smART sketcher AI, and generic non-Bluetooth tracing projectors are not supported yet.</p>
+          </details>
+          <details class="faq-item">
             <summary>Which phones and browsers work?<span aria-hidden="true">▾</span></summary>
             <p>Chrome and Edge on Android, Windows, macOS, and Linux support Web Bluetooth directly. On iPhone/iPad (Safari) or Firefox, use the free legacy Windows .exe / Python home Wi-Fi bridge on GitHub.</p>
           </details>
@@ -440,6 +523,60 @@
       </p>
     </div>
   </footer>
+
+  <dialog id="model-modal" class="modal" aria-labelledby="model-modal-title">
+    <div class="modal__head">
+      <h2 id="model-modal-title" class="modal__title">Which smART sketcher model do you have?</h2>
+      <button type="button" class="modal__close" data-close-model-modal aria-label="Close">×</button>
+    </div>
+    <p class="modal__lead">Match your projector shape below to check compatibility.</p>
+
+    <div class="model-grid">
+      <article class="model-card model-card--supported">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-2-0"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher 2.0</h3>
+        <span class="model-badge model-badge--good">Supported</span>
+        <p class="model-card__note">Plastic cartridges, 4-slot base tray, USB or 4× D batteries.</p>
+      </article>
+
+      <article class="model-card">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-1-0"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher 1.0</h3>
+        <span class="model-badge model-badge--warn">Likely works (untested)</span>
+        <p class="model-card__note">Bare SD card slot, no base tray.</p>
+      </article>
+
+      <article class="model-card">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-go"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher GO!</h3>
+        <span class="model-badge model-badge--muted">Not supported yet</span>
+        <p class="model-card__note">Portable tablet style.</p>
+      </article>
+
+      <article class="model-card">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-ai"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher AI</h3>
+        <span class="model-badge model-badge--muted">Not supported yet</span>
+        <p class="model-card__note">USB-C, age 10+, separate AI app.</p>
+      </article>
+    </div>
+
+    <div class="modal__footer">
+      <p class="modal__note">
+        Generic non-Bluetooth tracing projectors do not work. Have a 1.0, GO!, or AI model and want to help test?
+        <a href="https://github.com/marklionpl/smart-sketcher-web/issues" target="_blank" rel="noopener noreferrer">Open a GitHub Issue</a>.
+      </p>
+      <button type="button" class="btn btn--secondary modal__cta" data-close-model-modal>Got it</button>
+    </div>
+  </dialog>
 
   <script type="module" src="/app.js"></script>
 </body>

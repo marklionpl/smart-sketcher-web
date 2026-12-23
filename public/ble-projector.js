@@ -16,7 +16,27 @@ export const DEVICE_COMMANDS = {
   replay: new Uint8Array([0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
 };
 export const LINE_DELAY_MS = 50;
+export const MAX_IN_FLIGHT = 6;
+export const ACK_FALLBACK_MS = 250;
+export const ACK_STALL_TIMEOUT_MS = 600;
+export const FALLBACK_LINE_DELAY_MS = 20;
+export const DONE_TIMEOUT_MS = 2500;
 export const WRITE_TIMEOUT_MS = 10000;
+
+function decodeAscii(dataView) {
+  if (!dataView) return "";
+  const bytes = dataView instanceof Uint8Array
+    ? dataView
+    : new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (b >= 32 && b <= 126) {
+      out += String.fromCharCode(b);
+    }
+  }
+  return out;
+}
 
 export function isWebBluetoothSupported() {
   return Boolean(typeof navigator !== "undefined" && navigator.bluetooth);
@@ -56,15 +76,27 @@ function withTimeout(promise, timeoutMs, message) {
 }
 
 export class BleProjector {
-  constructor({ onDisconnect } = {}) {
+  constructor({ onDisconnect, onNotification } = {}) {
     this.device = null;
     this.server = null;
     this.characteristic = null;
     this.useWriteWithoutResponse = false;
     this.busy = false;
     this.onDisconnect = typeof onDisconnect === "function" ? onDisconnect : () => {};
+    this.onNotification = typeof onNotification === "function" ? onNotification : null;
+    this._transferNotificationHook = null;
+    this._transferDisconnectHook = null;
     this._handleGattDisconnect = this._handleGattDisconnect.bind(this);
-    this._handleNotification = () => {};
+    this._handleNotification = (event) => {
+      const value = event && event.target && event.target.value;
+      if (!value) return;
+      if (this._transferNotificationHook) {
+        this._transferNotificationHook(value, event);
+      }
+      if (this.onNotification) {
+        this.onNotification(value, event);
+      }
+    };
   }
 
   get connected() {
@@ -91,6 +123,9 @@ export class BleProjector {
   _handleGattDisconnect() {
     const wasConnected = Boolean(this.device);
     this._clearConnectionState();
+    if (this._transferDisconnectHook) {
+      this._transferDisconnectHook();
+    }
     if (wasConnected) {
       this.onDisconnect();
     }
@@ -262,6 +297,99 @@ export class BleProjector {
     }
 
     this.busy = true;
+    let ackCount = 0;
+    let stallSkips = 0;
+    let sawAnyAck = false;
+    let doneReceived = false;
+    let fallbackMode = false;
+    let carry = "";
+    let wakeWaiter = null;
+    let lastReported = 0;
+
+    const notifyWaiter = () => {
+      if (wakeWaiter) {
+        const resolve = wakeWaiter;
+        wakeWaiter = null;
+        resolve();
+      }
+    };
+
+    const waitForSignalOrTimeout = (timeoutMs) => {
+      if (signal && signal.aborted) {
+        return Promise.reject(createAbortError());
+      }
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          if (signal) signal.removeEventListener("abort", onAbort);
+          if (wakeWaiter === onWake) wakeWaiter = null;
+        };
+        const onWake = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(true);
+        };
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(createAbortError());
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(false);
+        }, timeoutMs);
+        wakeWaiter = onWake;
+        if (signal) {
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+      });
+    };
+
+    const reportProgress = (completed) => {
+      if (typeof onProgress === "function" && completed > lastReported) {
+        lastReported = completed;
+        onProgress(completed, NATIVE_HEIGHT);
+      }
+    };
+
+    this._transferDisconnectHook = notifyWaiter;
+    this._transferNotificationHook = (dataView) => {
+      const text = decodeAscii(dataView);
+      if (!text) return;
+
+      const combined = carry + text;
+      let okHits = 0;
+      let idx = 0;
+      while ((idx = combined.indexOf("OK", idx)) !== -1) {
+        okHits += 1;
+        idx += 2;
+      }
+      if (combined.includes("Done")) {
+        doneReceived = true;
+      }
+
+      // Preserve any trailing partial prefix of "OK" or "Done" across split packets.
+      const tail = combined.slice(-3);
+      if (tail.endsWith("Don")) carry = "Don";
+      else if (tail.endsWith("Do")) carry = "Do";
+      else if (tail.endsWith("D")) carry = "D";
+      else if (tail.endsWith("O")) carry = "O";
+      else carry = "";
+
+      if (okHits > 0) {
+        ackCount += okHits;
+        sawAnyAck = true;
+      }
+      if (okHits > 0 || doneReceived) {
+        notifyWaiter();
+      }
+    };
+
     try {
       if (signal && signal.aborted) {
         throw createAbortError();
@@ -272,15 +400,64 @@ export class BleProjector {
         if (signal && signal.aborted) {
           throw createAbortError();
         }
+
+        // Windowed OK-ACK flow control for writeWithoutResponse mode.
+        while (
+          this.useWriteWithoutResponse
+          && !fallbackMode
+          && (line - (ackCount + stallSkips)) >= MAX_IN_FLIGHT
+        ) {
+          if (!this.connected) {
+            throw new Error("Projector disconnected during transfer.");
+          }
+          const waitMs = sawAnyAck ? ACK_STALL_TIMEOUT_MS : ACK_FALLBACK_MS;
+          const woke = await waitForSignalOrTimeout(waitMs);
+          if (!woke) {
+            if (!sawAnyAck) {
+              // No notifications arrived (e.g. startNotifications failed); pace manually.
+              fallbackMode = true;
+            } else {
+              // Mid-stream missed/delayed OK: advance window without stalling every line.
+              stallSkips += 1;
+              if (stallSkips >= 3) {
+                fallbackMode = true;
+              }
+            }
+            break;
+          }
+        }
+
         const start = line * RGB565_LINE_BYTES;
         const end = start + RGB565_LINE_BYTES;
         await this._writeBytes(payload.subarray(start, end));
-        if (typeof onProgress === "function") {
-          onProgress(line + 1, NATIVE_HEIGHT);
+
+        const sentLines = line + 1;
+        if (sentLines < NATIVE_HEIGHT || !this.useWriteWithoutResponse || fallbackMode || doneReceived) {
+          reportProgress(sentLines);
+        } else {
+          reportProgress(NATIVE_HEIGHT - 1);
         }
-        await sleepAbortable(LINE_DELAY_MS, signal);
+
+        if (this.useWriteWithoutResponse && fallbackMode) {
+          await sleepAbortable(FALLBACK_LINE_DELAY_MS, signal);
+        }
       }
+
+      // Wait briefly for the projector's final "Done" notification before resolving 100%.
+      if (this.useWriteWithoutResponse && !fallbackMode && !doneReceived) {
+        const doneDeadline = Date.now() + DONE_TIMEOUT_MS;
+        while (this.useWriteWithoutResponse && !fallbackMode && !doneReceived && this.connected) {
+          const remaining = doneDeadline - Date.now();
+          if (remaining <= 0) break;
+          const woke = await waitForSignalOrTimeout(remaining);
+          if (!woke) break;
+        }
+      }
+
+      reportProgress(NATIVE_HEIGHT);
     } finally {
+      this._transferNotificationHook = null;
+      this._transferDisconnectHook = null;
       this.busy = false;
     }
   }
@@ -303,5 +480,48 @@ export class BleProjector {
     } finally {
       this.busy = false;
     }
+  }
+
+  async writeRaw(bytes) {
+    if (!this.connected) {
+      throw new Error("Connect the projector first.");
+    }
+    if (this.busy) {
+      throw new Error("Wait for the current transfer to finish.");
+    }
+    this.busy = true;
+    try {
+      await this._writeBytes(bytes);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async getServicesSummary() {
+    if (!this.connected || !this.server) {
+      throw new Error("Connect the projector first.");
+    }
+    const services = await this.server.getPrimaryServices();
+    const summary = [];
+    for (const service of services) {
+      const entry = { serviceUuid: service.uuid, characteristics: [] };
+      try {
+        const chars = await service.getCharacteristics();
+        for (const ch of chars) {
+          const p = ch.properties || {};
+          const props = [];
+          if (p.read) props.push("read");
+          if (p.write) props.push("write");
+          if (p.writeWithoutResponse) props.push("writeNoResp");
+          if (p.notify) props.push("notify");
+          if (p.indicate) props.push("indicate");
+          entry.characteristics.push({ uuid: ch.uuid, properties: props });
+        }
+      } catch (err) {
+        entry.error = (err && err.message) || String(err);
+      }
+      summary.push(entry);
+    }
+    return summary;
   }
 }

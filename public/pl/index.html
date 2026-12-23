@@ -81,6 +81,14 @@
           },
           {
             "@type": "Question",
+            "name": "Z jakimi modelami smART sketcher to działa?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Projektor smART sketcher 2.0 (plastikowe kartridże i tacka na 4 szt. w podstawie) jest potwierdzony i obsługiwany. smART sketcher 1.0 (odkryty slot na kartę SD) prawdopodobnie też zadziała, ale nie był jeszcze testowany. Modele GO!, AI oraz zwykłe projektory bez Bluetooth nie są jeszcze obsługiwane."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "Na jakich telefonach i przeglądarkach działa?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -159,7 +167,12 @@
   <main>
     <section class="hero">
       <div class="container">
-        <p class="hero__eyebrow">WEB BLUETOOTH · Projektor do szkicowania smART sketcher 2.0</p>
+        <div class="hero__eyebrow-row">
+          <p class="hero__eyebrow">WEB BLUETOOTH · Projektor do szkicowania smART sketcher 2.0</p>
+          <button type="button" class="link-button link-button--inline" data-open-model-modal>
+            Sprawdź swój model
+          </button>
+        </div>
         <h1>Wyślij własne zdjęcia na projektor smART sketcher 2.0 — prosto z przeglądarki</h1>
         <p class="hero__lead">
           Bez instalowania aplikacji, bez konta i bez wysyłania zdjęć do internetu. Wybierz kolorowankę, zdjęcie albo prosty rysunek i prześlij go przez Bluetooth prosto z telefonu lub komputera.
@@ -190,6 +203,9 @@
           </div>
           <p class="prep-text">
             Uruchom projektor do szkicowania <strong>smART sketcher 2.0</strong> w pobliżu i upewnij się, że Bluetooth jest włączony na tym urządzeniu.
+            <button type="button" class="link-button link-button--inline" data-open-model-modal>
+              Sprawdź swój model
+            </button>
           </p>
         </section>
 
@@ -225,17 +241,60 @@
             <h2 id="step-picture-title">Wybierz i dopasuj obrazek</h2>
           </div>
 
-          <div
-            id="drop-zone"
-            class="drop-zone"
-            tabindex="0"
-            role="button"
-            aria-label="Wybierz obrazek z urządzenia"
-          >
-            <p class="drop-zone__title">Dotknij lub upuść zdjęcie, kolorowankę albo szkic</p>
-            <p class="drop-zone__hint">PNG, JPG, WEBP, GIF lub BMP — przetwarzane wyłącznie na tym urządzeniu.</p>
-            <label for="file-input" class="btn btn--secondary">Wybierz obrazek</label>
-            <input id="file-input" class="sr-only" type="file" accept="image/*">
+          <div class="segmented segmented--tabs" role="tablist" aria-label="Źródło obrazka">
+            <button
+              id="tab-library"
+              type="button"
+              class="segmented__btn is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="library-panel"
+              data-picker-tab="library"
+            >Gotowe rysunki (25)</button>
+            <button
+              id="tab-upload"
+              type="button"
+              class="segmented__btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="upload-panel"
+              data-picker-tab="upload"
+            >Własne zdjęcie</button>
+          </div>
+
+          <div id="library-panel" class="library-panel" role="tabpanel" aria-labelledby="tab-library">
+            <input
+              id="library-search"
+              class="library-search"
+              type="search"
+              placeholder="Szukaj rysunków…"
+              aria-label="Szukaj rysunków"
+              autocomplete="off"
+            >
+            <div id="category-strip" class="category-strip" role="group" aria-label="Kategorie rysunków"></div>
+            <div id="library-grid" class="library-grid" aria-live="polite"></div>
+            <p id="library-empty" class="library-empty hidden">Brak rysunków pasujących do wyszukiwania.</p>
+            <div class="library-footer">
+              <button id="save-offline-button" type="button" class="btn btn--outline library-footer__btn" disabled>
+                Zapisz 25 offline
+              </button>
+              <span id="offline-pack-status" class="library-footer__status" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+
+          <div id="upload-panel" class="hidden" role="tabpanel" aria-labelledby="tab-upload">
+            <div
+              id="drop-zone"
+              class="drop-zone"
+              tabindex="0"
+              role="button"
+              aria-label="Wybierz obrazek z urządzenia"
+            >
+              <p class="drop-zone__title">Dotknij lub upuść zdjęcie, kolorowankę albo szkic</p>
+              <p class="drop-zone__hint">PNG, JPG, WEBP, GIF lub BMP — przetwarzane wyłącznie na tym urządzeniu.</p>
+              <label for="file-input" class="btn btn--secondary">Wybierz obrazek</label>
+              <input id="file-input" class="sr-only" type="file" accept="image/*">
+            </div>
           </div>
 
           <div id="preview-area" class="preview-area hidden">
@@ -249,11 +308,26 @@
             </div>
             <div class="preview-controls">
               <p id="file-name" class="file-name"></p>
+              <div class="segmented" role="group" aria-label="Styl obrazka">
+                <button type="button" class="segmented__btn is-active" data-mode="original" aria-pressed="true">Oryginał</button>
+                <button type="button" class="segmented__btn" data-mode="outline" aria-pressed="false">Kontur</button>
+                <button type="button" class="segmented__btn" data-mode="sketch" aria-pressed="false">Szkic</button>
+              </div>
+              <div id="strength-row" class="slider-row hidden">
+                <label for="strength-slider" class="slider-row__label">
+                  <span>Wyrazistość linii</span>
+                  <output id="strength-value" class="slider-row__value" for="strength-slider">50</output>
+                </label>
+                <input id="strength-slider" class="slider-row__input" type="range" min="0" max="100" step="1" value="50">
+              </div>
               <div class="button-row">
                 <button id="rotate-button" type="button" class="btn btn--outline">
                   ↻ Obróć
                 </button>
-                <label for="file-input" class="btn btn--ghost">
+                <button id="back-to-library-button" type="button" class="btn btn--ghost hidden">
+                  ← Wróć do rysunków
+                </button>
+                <label id="change-picture-label" for="file-input" class="btn btn--ghost">
                   Zmień obrazek
                 </label>
               </div>
@@ -359,7 +433,12 @@
         <div class="section__header">
           <p class="section__kicker">Zgodność</p>
           <h2 id="compat-title">Na jakich urządzeniach i przeglądarkach działa?</h2>
-          <p>Aplikacja korzysta z wbudowanego standardu Web Bluetooth do bezpośredniej rozmowy z projektorem smART sketcher 2.0.</p>
+          <p>
+            Aplikacja korzysta z Web Bluetooth do bezpośredniej rozmowy z projektorem <strong>smART sketcher 2.0</strong> (model 1.0 prawdopodobnie działa, ale nie był testowany; GO!, AI oraz projektory bez Bluetooth nie są jeszcze obsługiwane).
+            <button type="button" class="link-button link-button--inline" data-open-model-modal>
+              Sprawdź swój model
+            </button>
+          </p>
         </div>
 
         <div class="grid-2">
@@ -402,6 +481,10 @@
             <p>Tak. Nie potrzebujesz oficjalnej aplikacji ani logowania. Po pierwszym załadowaniu strona zapisuje się w pamięci telefonu (PWA) i działa offline — nawet w trybie samolotowym z włączonym Bluetooth.</p>
           </details>
           <details class="faq-item">
+            <summary>Z jakimi modelami smART sketcher to działa?<span aria-hidden="true">▾</span></summary>
+            <p>Projektor smART sketcher 2.0 (plastikowe kartridże i tacka na 4 szt. w podstawie) jest potwierdzony i obsługiwany. smART sketcher 1.0 (odkryty slot na kartę SD) prawdopodobnie też zadziała, ale nie był jeszcze testowany. Modele GO!, AI oraz zwykłe projektory bez Bluetooth nie są jeszcze obsługiwane.</p>
+          </details>
+          <details class="faq-item">
             <summary>Na jakich telefonach i przeglądarkach działa?<span aria-hidden="true">▾</span></summary>
             <p>Bezpośrednio przez Web Bluetooth działają Chrome i Edge na Androidzie, Windows, macOS oraz Linux. Na iPhone/iPad (Safari) lub w przeglądarce Firefox możesz użyć starszej, darmowej wersji Windows .exe / Python przez domowe Wi-Fi.</p>
           </details>
@@ -440,6 +523,60 @@
       </p>
     </div>
   </footer>
+
+  <dialog id="model-modal" class="modal" aria-labelledby="model-modal-title">
+    <div class="modal__head">
+      <h2 id="model-modal-title" class="modal__title">Który model smART sketcher masz?</h2>
+      <button type="button" class="modal__close" data-close-model-modal aria-label="Zamknij">×</button>
+    </div>
+    <p class="modal__lead">Porównaj kształt swojego projektora poniżej, aby sprawdzić zgodność.</p>
+
+    <div class="model-grid">
+      <article class="model-card model-card--supported">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-2-0"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher 2.0</h3>
+        <span class="model-badge model-badge--good">Obsługiwany</span>
+        <p class="model-card__note">Plastikowe kartridże, tacka na 4 szt., USB lub 4× bateria D.</p>
+      </article>
+
+      <article class="model-card">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-1-0"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher 1.0</h3>
+        <span class="model-badge model-badge--warn">Prawdopodobnie działa</span>
+        <p class="model-card__note">Odkryty slot na kartę SD, brak tacki w podstawie.</p>
+      </article>
+
+      <article class="model-card">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-go"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher GO!</h3>
+        <span class="model-badge model-badge--muted">Jeszcze nieobsługiwany</span>
+        <p class="model-card__note">Przenośny tablet z uchwytem.</p>
+      </article>
+
+      <article class="model-card">
+        <svg class="model-card__art" viewBox="0 0 120 100" aria-hidden="true">
+          <use href="/icons/models-silhouettes.svg#model-ai"></use>
+        </svg>
+        <h3 class="model-card__name">smART sketcher AI</h3>
+        <span class="model-badge model-badge--muted">Jeszcze nieobsługiwany</span>
+        <p class="model-card__note">USB-C, 10+, osobna aplikacja AI.</p>
+      </article>
+    </div>
+
+    <div class="modal__footer">
+      <p class="modal__note">
+        Zwykłe projektory do rysowania bez Bluetooth nie działają. Masz model 1.0, GO! lub AI i chcesz pomóc w testach?
+        <a href="https://github.com/marklionpl/smart-sketcher-web/issues" target="_blank" rel="noopener noreferrer">Zgłoś na GitHub Issues</a>.
+      </p>
+      <button type="button" class="btn btn--secondary modal__cta" data-close-model-modal>Rozumiem</button>
+    </div>
+  </dialog>
 
   <script type="module" src="/app.js"></script>
 </body>
