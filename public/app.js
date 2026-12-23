@@ -307,7 +307,10 @@ async function handleSend() {
     lastSendDone = true;
     setStatus(sendStatus, t.sendDone, "good");
   } catch (error) {
-    if (error && error.name === "AbortError") {
+    if (!projector.connected) {
+      // A dropped link aborts the transfer too; it was not cancelled by the user.
+      setStatus(sendStatus, t.sendAfterDisconnect, "bad");
+    } else if (error && error.name === "AbortError") {
       setStatus(sendStatus, t.sendCancelled);
     } else {
       setStatus(sendStatus, (error && error.message) || t.sendFail, "bad");
