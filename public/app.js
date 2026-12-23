@@ -384,6 +384,7 @@ dropZone.addEventListener("drop", (event) => {
 fileInput.addEventListener("change", (event) => {
   const file = event.target.files && event.target.files[0];
   handleFileChoice(file);
+  event.target.value = ""; // so picking the same file again still fires
 });
 
 rotateButton.addEventListener("click", () => {
