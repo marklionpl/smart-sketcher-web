@@ -177,6 +177,7 @@ function syncUi() {
   showAllBtButton.classList.toggle("hidden", connected);
 
   rotateButton.disabled = !selectedFile || transferring;
+  fileInput.disabled = transferring;
 
   sendButton.disabled = !connected || !preparedPayload || busy;
   cancelButton.classList.toggle("hidden", !transferring);
@@ -233,7 +234,7 @@ async function prepareCurrentImage() {
 }
 
 function handleFileChoice(file) {
-  if (!file) return;
+  if (!file || transferring) return;
   if (file.type && !file.type.startsWith("image/")) {
     setStatus(pictureStatus, t.pictureInvalidType, "bad");
     return;
