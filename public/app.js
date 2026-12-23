@@ -1,4 +1,8 @@
-import { BleProjector, isWebBluetoothSupported } from "./ble-projector.js";
+import {
+  BleProjector,
+  isWebBluetoothSupported,
+  parseProjectorButtonEvent,
+} from "./ble-projector.js";
 import {
   NATIVE_HEIGHT,
   NATIVE_WIDTH,
@@ -6,8 +10,13 @@ import {
   prepareImageFromUrl,
   processPreparedRgba,
 } from "./image-processor.js";
+import {
+  fetchSteppedSvg,
+  renderStepFrame,
+} from "./step-renderer.js";
 
-const OFFLINE_CACHE_NAME = "smart-sketcher-v4";
+const OFFLINE_CACHE_NAME = "smart-sketcher-v5";
+const BUTTON_DEBOUNCE_MS = 350;
 
 const STRINGS = {
   en: {
@@ -39,6 +48,20 @@ const STRINGS = {
     libraryEmpty: "No drawings match your search.",
     libraryLoadFail: "Could not load the drawing library right now.",
     difficultyLabels: { easy: "Easy", medium: "Medium", detailed: "Detailed" },
+    stepsBadge: (count) => `${count} steps`,
+    stepPreviewLabel: (step, total) => `Preview: Step ${step} of ${total}`,
+    stepCounter: (step, total) => `Step ${step} of ${total}`,
+    stepShortCounter: (step, total) => `${step} / ${total}`,
+    sendFullBtn: "Send to Projector",
+    sendStepBtn: (step) => `Send Step ${step} to Projector`,
+    resendStepBtn: (step) => `Resend Step ${step}`,
+    stepReady: "Ready!",
+    stepNeedSend: "Tap Send in Step 4 to show on projector.",
+    stepSending: "Sending step…",
+    stepUpdated: (step, total) => `Step ${step} of ${total} sent!`,
+    stepLoadFail: "Could not load step-by-step guide.",
+    kidSoundOn: "Sound On",
+    kidSoundOff: "Muted",
     saveOfflineBtn: (count, kb) => (kb ? `Save all ${count} for offline (~${kb} KB)` : `Save all ${count} for offline`),
     saveOfflineProgress: (done, total) => `Saving ${done}/${total}…`,
     saveOfflineDone: "Saved for offline ✓",
@@ -87,6 +110,20 @@ const STRINGS = {
     libraryEmpty: "Brak rysunków pasujących do wyszukiwania.",
     libraryLoadFail: "Nie udało się teraz wczytać biblioteki rysunków.",
     difficultyLabels: { easy: "Łatwy", medium: "Średni", detailed: "Dokładny" },
+    stepsBadge: (count) => `${count} kroków`,
+    stepPreviewLabel: (step, total) => `Podgląd: Krok ${step} z ${total}`,
+    stepCounter: (step, total) => `Krok ${step} z ${total}`,
+    stepShortCounter: (step, total) => `${step} / ${total}`,
+    sendFullBtn: "Wyślij do projektora",
+    sendStepBtn: (step) => `Wyślij krok ${step} do projektora`,
+    resendStepBtn: (step) => `Wyślij ponownie krok ${step}`,
+    stepReady: "Gotowe!",
+    stepNeedSend: "Naciśnij Wyślij w kroku 4, aby pokazać na projektorze.",
+    stepSending: "Wysyłanie kroku…",
+    stepUpdated: (step, total) => `Wysłano krok ${step} z ${total}!`,
+    stepLoadFail: "Nie udało się wczytać kroków rysowania.",
+    kidSoundOn: "Dźwięk wł.",
+    kidSoundOff: "Wyciszony",
     saveOfflineBtn: (count, kb) => (kb ? `Zapisz ${count} offline (~${kb} KB)` : `Zapisz ${count} offline`),
     saveOfflineProgress: (done, total) => `Zapisywanie ${done}/${total}…`,
     saveOfflineDone: "Zapisano offline ✓",
@@ -140,14 +177,38 @@ const fileInput = $("file-input");
 const previewArea = $("preview-area");
 const previewCanvas = $("preview-canvas");
 const fileNameLabel = $("file-name");
+const drawModeGroup = $("draw-mode-group");
+const drawModeButtons = [...document.querySelectorAll("[data-draw-mode]")];
+const stepPreviewBar = $("step-preview-bar");
+const stepPreviewPrev = $("step-preview-prev");
+const stepPreviewLabel = $("step-preview-label");
+const stepPreviewNext = $("step-preview-next");
+const styleControls = $("style-controls");
 const modeButtons = [...document.querySelectorAll("[data-mode]")];
 const strengthRow = $("strength-row");
 const strengthSlider = $("strength-slider");
 const strengthValue = $("strength-value");
+const stepControls = $("step-controls");
+const stepCounter = $("step-counter");
+const stepDots = $("step-dots");
+const stepPrevButton = $("step-prev-button");
+const stepNextButton = $("step-next-button");
+const kidModeButton = $("kid-mode-button");
 const rotateButton = $("rotate-button");
 const backToLibraryButton = $("back-to-library-button");
 const changePictureLabel = $("change-picture-label");
 const pictureStatus = $("picture-status");
+
+const kidModeModal = $("kid-mode-modal");
+const kidModeTitle = $("kid-mode-title");
+const kidModeCounter = $("kid-mode-counter");
+const kidSoundButton = $("kid-sound-button");
+const kidModeClose = $("kid-mode-close");
+const kidModeCanvas = $("kid-mode-canvas");
+const kidModeDots = $("kid-mode-dots");
+const kidModeStatus = $("kid-mode-status");
+const kidPrevButton = $("kid-prev-button");
+const kidNextButton = $("kid-next-button");
 
 const modelModal = $("model-modal");
 const openModelModalButtons = [...document.querySelectorAll("[data-open-model-modal]")];
@@ -165,7 +226,7 @@ const actionStatus = $("action-status");
 
 let selectedSource = null;
 let libraryManifest = null;
-let activeTab = "library";
+let activeTab = "upload";
 let activeCategory = "all";
 let searchQuery = "";
 let offlineSaving = false;
@@ -174,6 +235,17 @@ let rotationTurns = 0;
 let sourceRgba = null;
 let imageMode = "original";
 let lineStrength = 50;
+let drawMode = "full";
+let currentStepSvg = null;
+let currentStep = 1;
+let stepCount = 0;
+let stepSessionActive = false;
+let lastProjectedPayload = null;
+let lastPreviewRgba = null;
+let pendingStepAction = null;
+let lastHardwareButtonAt = 0;
+let soundEnabled = true;
+let audioCtx = null;
 let preparedPayload = null;
 let transferAbortController = null;
 let prepareToken = 0;
@@ -191,11 +263,22 @@ const projector = new BleProjector({
     transferring = false;
     commandBusy = false;
     lastSendDone = false;
+    stepSessionActive = false;
+    lastProjectedPayload = null;
+    pendingStepAction = null;
     setStatus(connectStatus, t.disconnectUnexpected);
     if (preparedPayload) {
       setStatus(sendStatus, t.sendAfterDisconnect);
     }
     syncUi();
+  },
+  onNotification: (value) => {
+    const evt = parseProjectorButtonEvent(value);
+    if (!evt || !isStepModeActive()) return;
+    const now = Date.now();
+    if (now - lastHardwareButtonAt < BUTTON_DEBOUNCE_MS) return;
+    lastHardwareButtonAt = now;
+    triggerStepAction(evt.action);
   },
 });
 
@@ -242,6 +325,29 @@ function syncUi() {
   showAllBtButton.disabled = !supported || busy;
   showAllBtButton.classList.toggle("hidden", connected);
 
+  const steppedAvailable = isSteppedItemSelected();
+  const inStepMode = isStepModeActive();
+
+  if (drawModeGroup) {
+    drawModeGroup.classList.toggle("hidden", !steppedAvailable);
+  }
+  drawModeButtons.forEach((button) => {
+    const active = button.dataset.drawMode === drawMode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.disabled = !steppedAvailable || transferring;
+  });
+
+  if (stepPreviewBar) {
+    stepPreviewBar.classList.toggle("hidden", !inStepMode);
+  }
+  if (styleControls) {
+    styleControls.classList.toggle("hidden", inStepMode);
+  }
+  if (stepControls) {
+    stepControls.classList.toggle("hidden", !inStepMode);
+  }
+
   const hasSource = Boolean(sourceRgba);
   modeButtons.forEach((button) => {
     const active = button.dataset.mode === imageMode;
@@ -258,6 +364,41 @@ function syncUi() {
   }
   if (strengthValue) {
     strengthValue.textContent = String(lineStrength);
+  }
+
+  if (inStepMode && stepCount > 0) {
+    if (stepPreviewLabel) stepPreviewLabel.textContent = t.stepPreviewLabel(currentStep, stepCount);
+    if (stepCounter) stepCounter.textContent = t.stepCounter(currentStep, stepCount);
+    if (kidModeCounter) kidModeCounter.textContent = t.stepShortCounter(currentStep, stepCount);
+    if (kidModeTitle && selectedSource && selectedSource.type === "library") {
+      kidModeTitle.textContent = localizedText(selectedSource.item.title, selectedSource.item.id);
+    }
+    renderStepDots(stepDots, currentStep, stepCount);
+    renderStepDots(kidModeDots, currentStep, stepCount);
+
+    const disablePrev = currentStep <= 1;
+    const disableNext = currentStep >= stepCount;
+    if (stepPreviewPrev) stepPreviewPrev.disabled = disablePrev || transferring;
+    if (stepPreviewNext) stepPreviewNext.disabled = disableNext || transferring;
+    if (stepPrevButton) stepPrevButton.disabled = disablePrev;
+    if (stepNextButton) stepNextButton.disabled = disableNext;
+    if (kidPrevButton) kidPrevButton.disabled = disablePrev;
+    if (kidNextButton) kidNextButton.disabled = disableNext;
+    if (kidModeButton) kidModeButton.disabled = !preparedPayload;
+    if (kidModeStatus && !transferring) {
+      kidModeStatus.textContent = connected
+        ? (stepSessionActive ? t.stepReady : t.stepNeedSend)
+        : t.stepNeedSend;
+    }
+    sendButton.textContent = (lastSendDone && stepSessionActive)
+      ? t.resendStepBtn(currentStep)
+      : t.sendStepBtn(currentStep);
+  } else {
+    sendButton.textContent = t.sendFullBtn;
+  }
+  if (kidSoundButton) {
+    kidSoundButton.textContent = soundEnabled ? t.kidSoundOn : t.kidSoundOff;
+    kidSoundButton.setAttribute("aria-pressed", String(soundEnabled));
   }
 
   rotateButton.disabled = !selectedSource || transferring;
@@ -297,11 +438,70 @@ function syncUi() {
   }
 }
 
-function renderPreview(previewRgba) {
-  const ctx = previewCanvas.getContext("2d");
+function isSteppedItemSelected() {
+  return Boolean(
+    selectedSource
+    && selectedSource.type === "library"
+    && selectedSource.item
+    && selectedSource.item.stepsSrc
+    && selectedSource.item.stepCount > 0,
+  );
+}
+
+function isStepModeActive() {
+  return drawMode === "steps" && isSteppedItemSelected();
+}
+
+function renderStepDots(container, step, total) {
+  if (!container) return;
+  container.textContent = "";
+  for (let i = 1; i <= total; i += 1) {
+    const dot = document.createElement("span");
+    dot.className = "step-dot";
+    if (i < step) dot.classList.add("is-done");
+    if (i === step) dot.classList.add("is-active");
+    container.appendChild(dot);
+  }
+}
+
+function playStepChime(direction = "next") {
+  if (!soundEnabled) return;
+  const AudioCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtor) return;
+  try {
+    if (!audioCtx) audioCtx = new AudioCtor();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = direction === "previous" ? 440 : 620;
+    const now = audioCtx.currentTime;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  } catch {
+    // Web Audio is optional.
+  }
+}
+
+function renderCanvasRgba(canvas, previewRgba) {
+  if (!canvas || !previewRgba) return;
+  const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const imageData = new ImageData(previewRgba, NATIVE_WIDTH, NATIVE_HEIGHT);
   ctx.putImageData(imageData, 0, 0);
+}
+
+function renderPreview(previewRgba) {
+  lastPreviewRgba = previewRgba;
+  renderCanvasRgba(previewCanvas, previewRgba);
+  renderCanvasRgba(kidModeCanvas, previewRgba);
 }
 
 function localizedText(value, fallback = "") {
@@ -409,7 +609,14 @@ function renderLibraryGrid() {
     diffLabel.textContent = t.difficultyLabels[difficulty] || difficulty;
     meta.append(dot, diffLabel);
 
-    card.append(img, title, meta);
+    card.append(img, title);
+    if (item.stepsSrc && item.stepCount > 0) {
+      const stepBadge = document.createElement("span");
+      stepBadge.className = "step-chip";
+      stepBadge.textContent = t.stepsBadge(item.stepCount);
+      card.append(stepBadge);
+    }
+    card.append(meta);
     card.addEventListener("click", () => handleLibraryChoice(item));
     libraryGrid.appendChild(card);
   });
@@ -420,11 +627,21 @@ function renderLibraryGrid() {
   }
 }
 
+function getOfflinePackUrls() {
+  if (!libraryManifest) return [];
+  const urls = ["/library/manifest.json"];
+  libraryManifest.items.forEach((item) => {
+    if (item.src) urls.push(item.src);
+    if (item.stepsSrc) urls.push(item.stepsSrc);
+  });
+  return [...new Set(urls)];
+}
+
 async function checkOfflinePackStatus() {
   if (!libraryManifest || !("caches" in window)) return;
   try {
     const cache = await caches.open(OFFLINE_CACHE_NAME);
-    const urls = libraryManifest.items.map((item) => item.src);
+    const urls = getOfflinePackUrls();
     const checks = await Promise.all(urls.map((url) => cache.match(url)));
     offlineSaved = urls.length > 0 && checks.every(Boolean);
     if (offlinePackStatus) {
@@ -505,11 +722,7 @@ function sendCacheUrlsToSw(worker, urls, onProgress) {
 async function handleSaveOfflinePack() {
   if (!libraryManifest || offlineSaving || offlineSaved) return;
   offlineSaving = true;
-  const urls = [
-    "/library/manifest.json",
-    ...libraryManifest.items.map((item) => item.src),
-  ];
-  const uniqueUrls = [...new Set(urls)];
+  const uniqueUrls = getOfflinePackUrls();
   if (saveOfflineButton) {
     saveOfflineButton.disabled = true;
     saveOfflineButton.textContent = t.saveOfflineProgress(0, uniqueUrls.length);
@@ -556,23 +769,38 @@ async function handleSaveOfflinePack() {
   }
 }
 
-async function prepareCurrentImage() {
+async function prepareCurrentImage({ autoSendStep = false, forceFullSend = false } = {}) {
   if (!selectedSource) return;
   const token = ++prepareToken;
   preparedPayload = null;
-  sourceRgba = null;
   lastSendDone = false;
+  if (!isStepModeActive()) {
+    sourceRgba = null;
+  }
   setStatus(pictureStatus, t.picturePreparing);
   syncUi();
 
   try {
-    const options = { mode: imageMode, strength: lineStrength };
-    const result = selectedSource.type === "library"
-      ? await prepareImageFromUrl(selectedSource.item.src, rotationTurns, options)
-      : await prepareImageFromFile(selectedSource.file, rotationTurns, options);
-    if (token !== prepareToken) return;
-    sourceRgba = result.sourceRgba;
-    preparedPayload = result.payload;
+    let result;
+    if (isStepModeActive()) {
+      if (!currentStepSvg) {
+        currentStepSvg = await fetchSteppedSvg(selectedSource.item.stepsSrc);
+      }
+      if (token !== prepareToken) return;
+      result = await renderStepFrame(currentStepSvg, currentStep, rotationTurns);
+      if (token !== prepareToken) return;
+      stepCount = result.stepCount;
+      currentStep = Math.min(Math.max(1, currentStep), stepCount);
+      preparedPayload = result.payload;
+    } else {
+      const options = { mode: imageMode, strength: lineStrength };
+      result = selectedSource.type === "library"
+        ? await prepareImageFromUrl(selectedSource.item.src, rotationTurns, options)
+        : await prepareImageFromFile(selectedSource.file, rotationTurns, options);
+      if (token !== prepareToken) return;
+      sourceRgba = result.sourceRgba;
+      preparedPayload = result.payload;
+    }
     renderPreview(result.previewRgba);
     if (libraryPanel) libraryPanel.classList.add("hidden");
     if (uploadPanel) uploadPanel.classList.add("hidden");
@@ -586,15 +814,157 @@ async function prepareCurrentImage() {
       progressWrap.classList.add("hidden");
       setStatus(sendStatus, projector.connected ? t.sendReady : t.sendNeedProjector);
     }
+    if (autoSendStep && isStepModeActive() && projector.connected) {
+      syncUi();
+      await sendCurrentStep({ forceFull: forceFullSend });
+      return;
+    }
   } catch (error) {
     if (token !== prepareToken) return;
-    sourceRgba = null;
+    if (!isStepModeActive()) sourceRgba = null;
     preparedPayload = null;
-    setStatus(pictureStatus, (error && error.message) || t.pictureFail, "bad");
+    const fallbackMsg = isStepModeActive() ? t.stepLoadFail : t.pictureFail;
+    setStatus(pictureStatus, (error && error.message) || fallbackMsg, "bad");
   } finally {
     if (token === prepareToken) {
       syncUi();
     }
+  }
+}
+
+async function sendCurrentStep({ forceFull = false } = {}) {
+  if (!projector.connected || !preparedPayload || transferring) return;
+  const payloadToSend = preparedPayload;
+  transferring = true;
+  lastSendDone = false;
+  transferAbortController = new AbortController();
+  progressWrap.classList.remove("hidden");
+  progressBar.style.width = "0%";
+  progressPercent.textContent = "0%";
+  setStatus(sendStatus, t.stepSending);
+  if (kidModeStatus) kidModeStatus.textContent = t.stepSending;
+  syncUi();
+
+  try {
+    const opts = {
+      signal: transferAbortController.signal,
+      onProgress: (line, total) => {
+        const pct = total > 0 ? Math.round((line / total) * 100) : 0;
+        progressBar.style.width = `${pct}%`;
+        progressPercent.textContent = `${pct}%`;
+      },
+    };
+    await projector.sendImage(payloadToSend, opts);
+    progressBar.style.width = "100%";
+    progressPercent.textContent = "100%";
+    lastSendDone = true;
+    lastProjectedPayload = payloadToSend;
+    stepSessionActive = true;
+    const sentMsg = isStepModeActive()
+      ? t.stepUpdated(currentStep, stepCount)
+      : t.sendDone;
+    setStatus(sendStatus, sentMsg, "good");
+    if (kidModeStatus) kidModeStatus.textContent = t.stepReady;
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      setStatus(sendStatus, t.sendCancelled);
+      if (kidModeStatus) kidModeStatus.textContent = t.sendCancelled;
+    } else {
+      const msg = (error && error.message) || t.sendFail;
+      setStatus(sendStatus, msg, "bad");
+      if (kidModeStatus) kidModeStatus.textContent = msg;
+    }
+  } finally {
+    transferring = false;
+    transferAbortController = null;
+    syncUi();
+    if (pendingStepAction) {
+      const queued = pendingStepAction;
+      pendingStepAction = null;
+      triggerStepAction(queued);
+    }
+  }
+}
+
+async function triggerStepAction(action) {
+  if (!isStepModeActive()) return;
+  if (transferring) {
+    pendingStepAction = action;
+    return;
+  }
+  const total = stepCount || (selectedSource.item && selectedSource.item.stepCount) || 5;
+  if (action === "next") {
+    if (currentStep >= total) return;
+    currentStep += 1;
+    playStepChime("next");
+    await prepareCurrentImage({ autoSendStep: true, forceFullSend: false });
+  } else if (action === "previous") {
+    if (currentStep <= 1) return;
+    currentStep -= 1;
+    playStepChime("previous");
+    await prepareCurrentImage({ autoSendStep: true, forceFullSend: false });
+  } else if (action === "replay") {
+    playStepChime("next");
+    if (stepSessionActive && projector.connected) {
+      await sendCurrentStep({ forceFull: true });
+    }
+  }
+}
+
+function handleDrawModeChange(nextMode) {
+  if (!isSteppedItemSelected() || transferring) return;
+  if (nextMode !== "full" && nextMode !== "steps") return;
+  if (nextMode === drawMode) return;
+  drawMode = nextMode;
+  stepSessionActive = false;
+  lastProjectedPayload = null;
+  pendingStepAction = null;
+  if (drawMode === "steps") {
+    currentStep = 1;
+    stepCount = selectedSource.item.stepCount;
+    currentStepSvg = null;
+  }
+  prepareCurrentImage();
+}
+
+async function previewStepOffset(delta) {
+  if (!isStepModeActive() || transferring) return;
+  const total = stepCount || (selectedSource.item && selectedSource.item.stepCount) || 5;
+  const targetStep = Math.min(Math.max(1, currentStep + delta), total);
+  if (targetStep === currentStep) return;
+  currentStep = targetStep;
+  stepSessionActive = false;
+  lastSendDone = false;
+  await prepareCurrentImage({ autoSendStep: false });
+}
+
+function openKidMode() {
+  if (!isStepModeActive() || !kidModeModal) return;
+  renderCanvasRgba(kidModeCanvas, lastPreviewRgba);
+  syncUi();
+  if (typeof kidModeModal.showModal === "function") {
+    if (!kidModeModal.open) kidModeModal.showModal();
+  } else {
+    kidModeModal.setAttribute("open", "");
+  }
+  if (kidNextButton && !kidNextButton.disabled) {
+    kidNextButton.focus();
+  } else if (kidPrevButton && !kidPrevButton.disabled) {
+    kidPrevButton.focus();
+  } else if (typeof kidModeModal.focus === "function") {
+    kidModeModal.focus();
+  }
+  if (projector.connected && !stepSessionActive && !transferring) {
+    sendCurrentStep();
+  }
+}
+
+function closeKidMode() {
+  if (!kidModeModal) return;
+  if (typeof kidModeModal.close === "function") {
+    if (kidModeModal.open) kidModeModal.close();
+  } else {
+    kidModeModal.removeAttribute("open");
   }
 }
 
@@ -607,6 +977,8 @@ function reprocessCachedImage() {
     });
     preparedPayload = result.payload;
     lastSendDone = false;
+    stepSessionActive = false;
+    lastProjectedPayload = null;
     renderPreview(result.previewRgba);
     setStatus(pictureStatus, "");
     progressWrap.classList.add("hidden");
@@ -624,6 +996,13 @@ function handleLibraryChoice(item) {
   rotationTurns = 0;
   imageMode = "outline";
   lineStrength = 50;
+  drawMode = "full";
+  currentStepSvg = null;
+  currentStep = 1;
+  stepCount = item.stepCount || 0;
+  stepSessionActive = false;
+  lastProjectedPayload = null;
+  pendingStepAction = null;
   renderLibraryGrid();
   prepareCurrentImage();
 }
@@ -639,6 +1018,13 @@ function handleFileChoice(file) {
   rotationTurns = 0;
   imageMode = "original";
   lineStrength = 50;
+  drawMode = "full";
+  currentStepSvg = null;
+  currentStep = 1;
+  stepCount = 0;
+  stepSessionActive = false;
+  lastProjectedPayload = null;
+  pendingStepAction = null;
   renderLibraryGrid();
   prepareCurrentImage();
 }
@@ -684,6 +1070,10 @@ async function handleDisconnect() {
 
 async function handleSend() {
   if (!projector.connected || !preparedPayload || transferring) return;
+  if (isStepModeActive()) {
+    await sendCurrentStep({ forceFull: true });
+    return;
+  }
   transferring = true;
   lastSendDone = false;
   transferAbortController = new AbortController();
@@ -705,6 +1095,8 @@ async function handleSend() {
     progressBar.style.width = "100%";
     progressPercent.textContent = "100%";
     lastSendDone = true;
+    lastProjectedPayload = preparedPayload;
+    stepSessionActive = false;
     setStatus(sendStatus, t.sendDone, "good");
   } catch (error) {
     if (error && error.name === "AbortError") {
@@ -827,10 +1219,77 @@ if (backToLibraryButton) {
   });
 }
 
+drawModeButtons.forEach((button) => {
+  button.addEventListener("click", () => handleDrawModeChange(button.dataset.drawMode));
+});
+
+if (stepPreviewPrev) {
+  stepPreviewPrev.addEventListener("click", () => previewStepOffset(-1));
+}
+if (stepPreviewNext) {
+  stepPreviewNext.addEventListener("click", () => previewStepOffset(1));
+}
+
+if (stepPrevButton) {
+  stepPrevButton.addEventListener("click", () => triggerStepAction("previous"));
+}
+if (stepNextButton) {
+  stepNextButton.addEventListener("click", () => triggerStepAction("next"));
+}
+if (kidModeButton) {
+  kidModeButton.addEventListener("click", openKidMode);
+}
+if (kidPrevButton) {
+  kidPrevButton.addEventListener("click", () => triggerStepAction("previous"));
+}
+if (kidNextButton) {
+  kidNextButton.addEventListener("click", () => triggerStepAction("next"));
+}
+if (kidSoundButton) {
+  kidSoundButton.addEventListener("click", () => {
+    soundEnabled = !soundEnabled;
+    syncUi();
+  });
+}
+if (kidModeClose) {
+  kidModeClose.addEventListener("click", closeKidMode);
+}
+if (kidModeModal) {
+  kidModeModal.addEventListener("click", (event) => {
+    if (event.target === kidModeModal) closeKidMode();
+  });
+}
+
+document.addEventListener("keydown", (event) => {
+  const kidOpen = Boolean(kidModeModal && kidModeModal.open);
+  if (!isStepModeActive() && !kidOpen) return;
+  const target = event.target;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+    return;
+  }
+  if (modelModal && modelModal.open) return;
+
+  if (event.key === "ArrowRight" || event.key === " " || event.key === "Enter") {
+    if (event.key === "Enter" || event.key === " ") {
+      if (target && target.closest && target.closest("a, button") && target !== kidNextButton && target !== stepNextButton) {
+        return;
+      }
+    }
+    event.preventDefault();
+    triggerStepAction("next");
+  } else if (event.key === "ArrowLeft" || event.key === "Backspace") {
+    event.preventDefault();
+    triggerStepAction("previous");
+  } else if (event.key === "r" || event.key === "R") {
+    event.preventDefault();
+    triggerStepAction("replay");
+  }
+});
+
 rotateButton.addEventListener("click", () => {
   if (!selectedSource || transferring) return;
   rotationTurns = (rotationTurns + 1) % 4;
-  prepareCurrentImage();
+  prepareCurrentImage({ autoSendStep: true, forceFullSend: true });
 });
 
 if (modelModal) {

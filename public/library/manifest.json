@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "packSizeBytes": 33228,
+  "packSizeBytes": 52043,
   "categories": [
     {
       "id": "dinosaurs",
@@ -85,8 +85,8 @@
       },
       "src": "/library/img/dino-trex.webp",
       "thumb": "/library/img/dino-trex.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/dino-trex.svg",
+      "stepCount": 5,
       "tags": [
         "dinosaur",
         "dino",
@@ -152,8 +152,8 @@
       },
       "src": "/library/img/pet-puppy.webp",
       "thumb": "/library/img/pet-puppy.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/pet-puppy.svg",
+      "stepCount": 5,
       "tags": [
         "dog",
         "puppy",
@@ -221,8 +221,8 @@
       },
       "src": "/library/img/wild-lion.webp",
       "thumb": "/library/img/wild-lion.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/wild-lion.svg",
+      "stepCount": 5,
       "tags": [
         "lion",
         "wild",
@@ -245,8 +245,8 @@
       },
       "src": "/library/img/wild-elephant.webp",
       "thumb": "/library/img/wild-elephant.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/wild-elephant.svg",
+      "stepCount": 5,
       "tags": [
         "elephant",
         "baby",
@@ -292,8 +292,8 @@
       },
       "src": "/library/img/ocean-dolphin.webp",
       "thumb": "/library/img/ocean-dolphin.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/ocean-dolphin.svg",
+      "stepCount": 5,
       "tags": [
         "dolphin",
         "ocean",
@@ -340,8 +340,8 @@
       },
       "src": "/library/img/fantasy-unicorn.webp",
       "thumb": "/library/img/fantasy-unicorn.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/fantasy-unicorn.svg",
+      "stepCount": 5,
       "tags": [
         "unicorn",
         "horse",
@@ -412,8 +412,8 @@
       },
       "src": "/library/img/vehicle-firetruck.webp",
       "thumb": "/library/img/vehicle-firetruck.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/vehicle-firetruck.svg",
+      "stepCount": 5,
       "tags": [
         "fire truck",
         "firetruck",
@@ -488,8 +488,8 @@
       },
       "src": "/library/img/space-rocket.webp",
       "thumb": "/library/img/space-rocket.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/space-rocket.svg",
+      "stepCount": 5,
       "tags": [
         "rocket",
         "space",
@@ -535,8 +535,8 @@
       },
       "src": "/library/img/food-cupcake.webp",
       "thumb": "/library/img/food-cupcake.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/food-cupcake.svg",
+      "stepCount": 5,
       "tags": [
         "cupcake",
         "cake",
@@ -586,8 +586,8 @@
       },
       "src": "/library/img/season-snowman.webp",
       "thumb": "/library/img/season-snowman.webp",
-      "stepsSrc": null,
-      "stepCount": 0,
+      "stepsSrc": "/library/steps/season-snowman.svg",
+      "stepCount": 5,
       "tags": [
         "snowman",
         "winter",

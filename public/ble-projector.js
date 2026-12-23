@@ -5,11 +5,17 @@
  * protocol from app/main.py directly in the browser.
  */
 
-import { NATIVE_HEIGHT, RGB565_LINE_BYTES, RGB565_OUTPUT_BYTES } from "./image-processor.js";
+import {
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  RGB565_LINE_BYTES,
+  RGB565_OUTPUT_BYTES,
+} from "./image-processor.js";
 
 export const PROJECTOR_CHARACTERISTIC_UUID = "0000ffe3-0000-1000-8000-00805f9b34fb";
 export const CANDIDATE_SERVICES = [0xffe0, 0xffe1, 0xffe2, 0xffe3, 0xffe4, 0xffe5, 0xfff0, 0xff00];
 export const SEND_IMAGE_COMMAND = new Uint8Array([0x01, 0x00, 0x00, 0x00, 0x50, 0x00, 0x01, 0x00]);
+export const PARTIAL_CHUNK_BYTES = 320;
 export const DEVICE_COMMANDS = {
   next: new Uint8Array([0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
   previous: new Uint8Array([0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
@@ -36,6 +42,38 @@ function decodeAscii(dataView) {
     }
   }
   return out;
+}
+
+const BUTTON_EVENT_MAP = {
+  "04": "next",
+  "02": "previous",
+  "08": "replay",
+  "01": "next",
+};
+
+const BUTTON_EVENT_RE = /UserInterrupted_00_(01|02|04|08)(?![0-9A-Za-z])/;
+
+/**
+ * Decode physical projector button notifications (`UserInterrupted_00_XX`).
+ *
+ * Returns `{ action: "next"|"previous"|"replay", code: "00_XX" }`, or `null`
+ * for non-button notifications (`OK`, `Done`, `UserInterrupted_BR_99`, etc.).
+ *
+ * @param {DataView|Uint8Array|string|null|undefined} dataViewOrString
+ * @returns {{ action: "next"|"previous"|"replay", code: string } | null}
+ */
+export function parseProjectorButtonEvent(dataViewOrString) {
+  if (dataViewOrString == null) return null;
+  const text = typeof dataViewOrString === "string"
+    ? dataViewOrString
+    : decodeAscii(dataViewOrString);
+  if (!text) return null;
+  const match = BUTTON_EVENT_RE.exec(text);
+  if (!match) return null;
+  const suffix = match[1];
+  const action = BUTTON_EVENT_MAP[suffix];
+  if (!action) return null;
+  return { action, code: `00_${suffix}` };
 }
 
 export function isWebBluetoothSupported() {
@@ -285,16 +323,15 @@ export class BleProjector {
     await writeOnce(false);
   }
 
-  async sendImage(payload, { signal, onProgress } = {}) {
+  async _streamRgb565(commandBytes, dataBytes, chunkSize, { signal, onProgress } = {}) {
     if (!this.connected) {
       throw new Error("Connect the projector first.");
     }
     if (this.busy) {
       throw new Error("Another projector operation is already running.");
     }
-    if (!(payload instanceof Uint8Array) || payload.length !== RGB565_OUTPUT_BYTES) {
-      throw new Error("Prepared picture payload is invalid.");
-    }
+
+    const totalChunks = Math.ceil(dataBytes.length / chunkSize);
 
     this.busy = true;
     let ackCount = 0;
@@ -353,7 +390,7 @@ export class BleProjector {
     const reportProgress = (completed) => {
       if (typeof onProgress === "function" && completed > lastReported) {
         lastReported = completed;
-        onProgress(completed, NATIVE_HEIGHT);
+        onProgress(completed, totalChunks);
       }
     };
 
@@ -394,9 +431,9 @@ export class BleProjector {
       if (signal && signal.aborted) {
         throw createAbortError();
       }
-      await this._writeBytes(SEND_IMAGE_COMMAND);
+      await this._writeBytes(commandBytes);
 
-      for (let line = 0; line < NATIVE_HEIGHT; line += 1) {
+      for (let chunk = 0; chunk < totalChunks; chunk += 1) {
         if (signal && signal.aborted) {
           throw createAbortError();
         }
@@ -405,7 +442,7 @@ export class BleProjector {
         while (
           this.useWriteWithoutResponse
           && !fallbackMode
-          && (line - (ackCount + stallSkips)) >= MAX_IN_FLIGHT
+          && (chunk - (ackCount + stallSkips)) >= MAX_IN_FLIGHT
         ) {
           if (!this.connected) {
             throw new Error("Projector disconnected during transfer.");
@@ -417,7 +454,7 @@ export class BleProjector {
               // No notifications arrived (e.g. startNotifications failed); pace manually.
               fallbackMode = true;
             } else {
-              // Mid-stream missed/delayed OK: advance window without stalling every line.
+              // Mid-stream missed/delayed OK: advance window without stalling every chunk.
               stallSkips += 1;
               if (stallSkips >= 3) {
                 fallbackMode = true;
@@ -427,15 +464,15 @@ export class BleProjector {
           }
         }
 
-        const start = line * RGB565_LINE_BYTES;
-        const end = start + RGB565_LINE_BYTES;
-        await this._writeBytes(payload.subarray(start, end));
+        const start = chunk * chunkSize;
+        const end = Math.min(start + chunkSize, dataBytes.length);
+        await this._writeBytes(dataBytes.subarray(start, end));
 
-        const sentLines = line + 1;
-        if (sentLines < NATIVE_HEIGHT || !this.useWriteWithoutResponse || fallbackMode || doneReceived) {
-          reportProgress(sentLines);
-        } else {
-          reportProgress(NATIVE_HEIGHT - 1);
+        const sentChunks = chunk + 1;
+        if (sentChunks < totalChunks || !this.useWriteWithoutResponse || fallbackMode || doneReceived) {
+          reportProgress(sentChunks);
+        } else if (totalChunks > 1) {
+          reportProgress(totalChunks - 1);
         }
 
         if (this.useWriteWithoutResponse && fallbackMode) {
@@ -454,12 +491,51 @@ export class BleProjector {
         }
       }
 
-      reportProgress(NATIVE_HEIGHT);
+      if (this.connected || doneReceived || fallbackMode || !this.useWriteWithoutResponse) {
+        reportProgress(totalChunks);
+      }
     } finally {
       this._transferNotificationHook = null;
       this._transferDisconnectHook = null;
       this.busy = false;
     }
+  }
+
+  async sendImage(payload, { signal, onProgress } = {}) {
+    if (!(payload instanceof Uint8Array) || payload.length !== RGB565_OUTPUT_BYTES) {
+      throw new Error("Prepared picture payload is invalid.");
+    }
+    await this._streamRgb565(SEND_IMAGE_COMMAND, payload, RGB565_LINE_BYTES, {
+      signal,
+      onProgress,
+    });
+  }
+
+  async sendPartialImage(rect, rectPayload, { signal, onProgress } = {}) {
+    if (!rect || typeof rect !== "object") {
+      throw new Error("Partial image rectangle is required.");
+    }
+    const { x, y, w, h } = rect;
+    if (
+      !Number.isInteger(x) || !Number.isInteger(y)
+      || !Number.isInteger(w) || !Number.isInteger(h)
+      || x < 0 || x >= NATIVE_WIDTH
+      || y < 0 || y >= NATIVE_HEIGHT
+      || w < 1 || w > NATIVE_WIDTH - x
+      || h < 1 || h > NATIVE_HEIGHT - y
+    ) {
+      throw new Error(`Invalid partial image rectangle: (${x}, ${y}, ${w}, ${h}).`);
+    }
+    const expectedBytes = w * h * 2;
+    if (!(rectPayload instanceof Uint8Array) || rectPayload.length !== expectedBytes) {
+      throw new Error(`Invalid partial image payload length (expected ${expectedBytes} bytes).`);
+    }
+
+    const command = new Uint8Array([0x17, 0x00, 0x02, 0x00, x, y, w, h]);
+    await this._streamRgb565(command, rectPayload, PARTIAL_CHUNK_BYTES, {
+      signal,
+      onProgress,
+    });
   }
 
   async sendCommand(action) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-sketcher-v4";
+const CACHE_NAME = "smart-sketcher-v5";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
@@ -8,6 +8,7 @@ const PRECACHE_URLS = [
   "/app.js",
   "/ble-projector.js",
   "/image-processor.js",
+  "/step-renderer.js",
   "/manifest.webmanifest",
   "/library/manifest.json",
   "/icons/icon-192.png",

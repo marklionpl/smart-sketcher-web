@@ -243,26 +243,41 @@
 
           <div class="segmented segmented--tabs" role="tablist" aria-label="Źródło obrazka">
             <button
-              id="tab-library"
+              id="tab-upload"
               type="button"
               class="segmented__btn is-active"
               role="tab"
               aria-selected="true"
-              aria-controls="library-panel"
-              data-picker-tab="library"
-            >Gotowe rysunki (25)</button>
+              aria-controls="upload-panel"
+              data-picker-tab="upload"
+            >Własne zdjęcie</button>
             <button
-              id="tab-upload"
+              id="tab-library"
               type="button"
               class="segmented__btn"
               role="tab"
               aria-selected="false"
-              aria-controls="upload-panel"
-              data-picker-tab="upload"
-            >Własne zdjęcie</button>
+              aria-controls="library-panel"
+              data-picker-tab="library"
+            >Gotowe rysunki (25)</button>
           </div>
 
-          <div id="library-panel" class="library-panel" role="tabpanel" aria-labelledby="tab-library">
+          <div id="upload-panel" role="tabpanel" aria-labelledby="tab-upload">
+            <div
+              id="drop-zone"
+              class="drop-zone"
+              tabindex="0"
+              role="button"
+              aria-label="Wybierz obrazek z urządzenia"
+            >
+              <p class="drop-zone__title">Dotknij lub upuść zdjęcie, kolorowankę albo szkic</p>
+              <p class="drop-zone__hint">PNG, JPG, WEBP, GIF lub BMP — przetwarzane wyłącznie na tym urządzeniu.</p>
+              <label for="file-input" class="btn btn--secondary">Wybierz obrazek</label>
+              <input id="file-input" class="sr-only" type="file" accept="image/*">
+            </div>
+          </div>
+
+          <div id="library-panel" class="library-panel hidden" role="tabpanel" aria-labelledby="tab-library">
             <input
               id="library-search"
               class="library-search"
@@ -282,21 +297,6 @@
             </div>
           </div>
 
-          <div id="upload-panel" class="hidden" role="tabpanel" aria-labelledby="tab-upload">
-            <div
-              id="drop-zone"
-              class="drop-zone"
-              tabindex="0"
-              role="button"
-              aria-label="Wybierz obrazek z urządzenia"
-            >
-              <p class="drop-zone__title">Dotknij lub upuść zdjęcie, kolorowankę albo szkic</p>
-              <p class="drop-zone__hint">PNG, JPG, WEBP, GIF lub BMP — przetwarzane wyłącznie na tym urządzeniu.</p>
-              <label for="file-input" class="btn btn--secondary">Wybierz obrazek</label>
-              <input id="file-input" class="sr-only" type="file" accept="image/*">
-            </div>
-          </div>
-
           <div id="preview-area" class="preview-area hidden">
             <div class="preview-frame">
               <canvas
@@ -308,18 +308,33 @@
             </div>
             <div class="preview-controls">
               <p id="file-name" class="file-name"></p>
-              <div class="segmented" role="group" aria-label="Styl obrazka">
-                <button type="button" class="segmented__btn is-active" data-mode="original" aria-pressed="true">Oryginał</button>
-                <button type="button" class="segmented__btn" data-mode="outline" aria-pressed="false">Kontur</button>
-                <button type="button" class="segmented__btn" data-mode="sketch" aria-pressed="false">Szkic</button>
+
+              <div id="draw-mode-group" class="segmented segmented--two hidden" role="group" aria-label="Tryb rysowania">
+                <button type="button" class="segmented__btn is-active" data-draw-mode="full" aria-pressed="true">Cały rysunek</button>
+                <button type="button" class="segmented__btn" data-draw-mode="steps" aria-pressed="false">Krok po kroku</button>
               </div>
-              <div id="strength-row" class="slider-row hidden">
-                <label for="strength-slider" class="slider-row__label">
-                  <span>Wyrazistość linii</span>
-                  <output id="strength-value" class="slider-row__value" for="strength-slider">50</output>
-                </label>
-                <input id="strength-slider" class="slider-row__input" type="range" min="0" max="100" step="1" value="50">
+
+              <div id="step-preview-bar" class="step-preview-bar hidden">
+                <button id="step-preview-prev" type="button" class="btn btn--outline step-preview-bar__btn" aria-label="Podgląd poprzedniego kroku">◀</button>
+                <span id="step-preview-label" class="step-preview-bar__label">Podgląd: Krok 1 z 5</span>
+                <button id="step-preview-next" type="button" class="btn btn--outline step-preview-bar__btn" aria-label="Podgląd następnego kroku">▶</button>
               </div>
+
+              <div id="style-controls" class="style-controls">
+                <div class="segmented" role="group" aria-label="Styl obrazka">
+                  <button type="button" class="segmented__btn is-active" data-mode="original" aria-pressed="true">Oryginał</button>
+                  <button type="button" class="segmented__btn" data-mode="outline" aria-pressed="false">Kontur</button>
+                  <button type="button" class="segmented__btn" data-mode="sketch" aria-pressed="false">Szkic</button>
+                </div>
+                <div id="strength-row" class="slider-row hidden">
+                  <label for="strength-slider" class="slider-row__label">
+                    <span>Wyrazistość linii</span>
+                    <output id="strength-value" class="slider-row__value" for="strength-slider">50</output>
+                  </label>
+                  <input id="strength-slider" class="slider-row__input" type="range" min="0" max="100" step="1" value="50">
+                </div>
+              </div>
+
               <div class="button-row">
                 <button id="rotate-button" type="button" class="btn btn--outline">
                   ↻ Obróć
@@ -364,6 +379,25 @@
           <p id="send-status" class="helper-text" role="status" aria-live="polite">
             Połącz projektor i wybierz obrazek, aby wysłać.
           </p>
+
+          <div id="step-controls" class="step-controls hidden">
+            <div class="step-controls__top">
+              <span class="step-legend">
+                <span class="step-legend__dot" aria-hidden="true"></span>
+                <span>Odrysuj czerwone linie</span>
+              </span>
+              <span id="step-counter" class="step-counter">Krok 1 z 5</span>
+            </div>
+            <div id="step-dots" class="step-dots" aria-hidden="true"></div>
+            <div class="step-nav">
+              <button id="step-prev-button" type="button" class="btn btn--outline">◀ Wstecz</button>
+              <button id="step-next-button" type="button" class="btn btn--primary">Następny krok ▶</button>
+            </div>
+            <button id="kid-mode-button" type="button" class="btn btn--secondary kid-mode-launch">
+              Tryb dziecka (pełny ekran)
+            </button>
+            <p class="step-tip">Wskazówka: Wyjmij kartridż, aby przełączać kroki przyciskami na projektorze.</p>
+          </div>
 
           <details class="remote-drawer">
             <summary class="drawer-summary">
@@ -575,6 +609,41 @@
         <a href="https://github.com/marklionpl/smart-sketcher-web/issues" target="_blank" rel="noopener noreferrer">Zgłoś na GitHub Issues</a>.
       </p>
       <button type="button" class="btn btn--secondary modal__cta" data-close-model-modal>Rozumiem</button>
+    </div>
+  </dialog>
+
+  <dialog id="kid-mode-modal" class="modal modal--kid" aria-labelledby="kid-mode-title">
+    <div class="kid-mode__top">
+      <div class="kid-mode__heading">
+        <h2 id="kid-mode-title" class="kid-mode__title">Krok po kroku</h2>
+        <span id="kid-mode-counter" class="kid-mode__counter">1 / 5</span>
+      </div>
+      <div class="kid-mode__actions">
+        <button id="kid-sound-button" type="button" class="btn btn--outline kid-mode__pill" aria-pressed="true">Dźwięk wł.</button>
+        <button id="kid-mode-close" type="button" class="btn btn--ghost kid-mode__pill">Wyjdź</button>
+      </div>
+    </div>
+
+    <div class="kid-mode__stage">
+      <div class="kid-mode__frame">
+        <canvas
+          id="kid-mode-canvas"
+          width="160"
+          height="128"
+          aria-label="Podgląd bieżącego kroku rysowania"
+        ></canvas>
+      </div>
+      <div id="kid-mode-dots" class="step-dots step-dots--lg" aria-hidden="true"></div>
+      <p class="step-legend kid-mode__legend">
+        <span class="step-legend__dot" aria-hidden="true"></span>
+        <span>Odrysuj czerwone linie</span>
+      </p>
+      <p id="kid-mode-status" class="kid-mode__status" role="status" aria-live="polite">Gotowe!</p>
+    </div>
+
+    <div class="kid-mode__nav">
+      <button id="kid-prev-button" type="button" class="btn btn--outline kid-mode__nav-btn">◀ Wstecz</button>
+      <button id="kid-next-button" type="button" class="btn btn--send kid-mode__nav-btn">Następny krok ▶</button>
     </div>
   </dialog>
 

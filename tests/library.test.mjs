@@ -67,6 +67,7 @@ describe("public/library/manifest.json", () => {
     assert.equal(manifest.items.length, 25);
 
     const itemIds = new Set();
+    let steppedCount = 0;
     for (const item of manifest.items) {
       assert.ok(typeof item.id === "string" && item.id.length > 0);
       assert.ok(!itemIds.has(item.id), `Duplicate item id: ${item.id}`);
@@ -78,15 +79,23 @@ describe("public/library/manifest.json", () => {
       assert.ok(item.title && typeof item.title.pl === "string" && item.title.pl.trim().length > 0);
       assert.equal(item.src, `/library/img/${item.id}.webp`);
       assert.equal(item.thumb, `/library/img/${item.id}.webp`);
-      assert.equal(item.stepsSrc, null);
-      assert.equal(item.stepCount, 0);
+      if (item.stepsSrc !== null) {
+        assert.equal(item.stepsSrc, `/library/steps/${item.id}.svg`);
+        assert.equal(item.stepCount, 5);
+        steppedCount += 1;
+      } else {
+        assert.equal(item.stepCount, 0);
+      }
       assert.ok(Array.isArray(item.tags) && item.tags.length >= 2, `Item ${item.id} should include EN/PL search tags`);
     }
+    assert.equal(steppedCount, 10, "Expected 10 stepped drawings in manifest.json");
   });
 
-  it("references 25 valid WebP files under public/ totaling under 500 KB and matching packSizeBytes", () => {
+  it("references 25 valid WebP files and 10 stepped SVGs (<4 KB) matching packSizeBytes", () => {
     const manifest = loadManifest();
     const countedFiles = new Map();
+    const webpFiles = new Set();
+    const svgFiles = new Set();
 
     for (const item of manifest.items) {
       for (const field of ["src", "thumb"]) {
@@ -96,6 +105,15 @@ describe("public/library/manifest.json", () => {
         const buf = fs.readFileSync(diskPath);
         assertValidWebpHeader(buf, `${item.id}.${field}`);
         countedFiles.set(diskPath, buf.length);
+        webpFiles.add(diskPath);
+      }
+      if (item.stepsSrc !== null) {
+        const svgPath = publicPathForUrl(item.stepsSrc);
+        assert.ok(fs.existsSync(svgPath), `Missing stepped SVG for ${item.id}: ${svgPath}`);
+        const size = fs.statSync(svgPath).size;
+        assert.ok(size > 0 && size < 4096, `Stepped SVG ${item.stepsSrc} (${size}B) must be < 4 KB`);
+        countedFiles.set(svgPath, size);
+        svgFiles.add(svgPath);
       }
     }
 
@@ -104,12 +122,14 @@ describe("public/library/manifest.json", () => {
       actualSum += size;
     }
 
-    assert.equal(countedFiles.size, 25, "Expected 25 unique WebP files");
+    assert.equal(webpFiles.size, 25, "Expected 25 unique WebP files");
+    assert.equal(svgFiles.size, 10, "Expected 10 unique stepped SVG files");
+    assert.equal(countedFiles.size, 35, "Expected 35 total pack files (25 WebP + 10 SVG)");
     assert.ok(actualSum > 0 && actualSum < 500 * 1024, `Total library pack size ${actualSum}B must be < 500 KB`);
     assert.equal(
       manifest.packSizeBytes,
       actualSum,
-      `manifest.packSizeBytes (${manifest.packSizeBytes}) does not match actual WebP sum (${actualSum})`,
+      `manifest.packSizeBytes (${manifest.packSizeBytes}) does not match actual WebP+SVG sum (${actualSum})`,
     );
   });
 });
