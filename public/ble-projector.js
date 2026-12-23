@@ -116,9 +116,6 @@ export class BleProjector {
         await this._disconnectSilently();
       }
 
-      device.removeEventListener("gattserverdisconnected", this._handleGattDisconnect);
-      device.addEventListener("gattserverdisconnected", this._handleGattDisconnect);
-
       const server = await device.gatt.connect();
       const characteristic = await this._findProjectorCharacteristic(server);
       if (!characteristic) {
@@ -144,6 +141,8 @@ export class BleProjector {
       this.server = server;
       this.characteristic = characteristic;
       this.useWriteWithoutResponse = Boolean(props.writeWithoutResponse);
+      // Adding the same listener twice is a no-op, so reconnecting is safe.
+      device.addEventListener("gattserverdisconnected", this._handleGattDisconnect);
 
       if (props.notify || props.indicate) {
         try {
