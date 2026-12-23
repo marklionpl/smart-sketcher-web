@@ -1,9 +1,7 @@
-const CACHE_NAME = "smart-sketcher-v2";
+const CACHE_NAME = "smart-sketcher-v3";
 const PRECACHE_URLS = [
   "/",
-  "/index.html",
   "/pl/",
-  "/pl/index.html",
   "/styles.css",
   "/app.js",
   "/ble-projector.js",
@@ -58,7 +56,7 @@ self.addEventListener("fetch", (event) => {
       .then((response) => {
         if (response && response.status === 200) {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)));
         }
         return response;
       })
@@ -66,7 +64,7 @@ self.addEventListener("fetch", (event) => {
         const cached = await caches.match(request);
         if (cached) return cached;
         if (request.mode === "navigate") {
-          const fallback = url.pathname.startsWith("/pl") ? "/pl/index.html" : "/index.html";
+          const fallback = url.pathname.startsWith("/pl") ? "/pl/" : "/";
           return caches.match(fallback);
         }
         throw new Error("Network unavailable and resource not cached.");
