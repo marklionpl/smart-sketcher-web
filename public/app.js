@@ -177,6 +177,7 @@ function syncUi() {
   showAllBtButton.classList.toggle("hidden", connected);
 
   rotateButton.disabled = !selectedFile || transferring;
+  fileInput.disabled = transferring;
 
   sendButton.disabled = !connected || !preparedPayload || busy;
   cancelButton.classList.toggle("hidden", !transferring);
@@ -224,6 +225,10 @@ async function prepareCurrentImage() {
   } catch (error) {
     if (token !== prepareToken) return;
     preparedPayload = null;
+    // Don't leave the previous picture on screen as if it were this one.
+    previewArea.classList.add("hidden");
+    dropZone.classList.remove("hidden");
+    setStatus(sendStatus, "");
     setStatus(pictureStatus, (error && error.message) || t.pictureFail, "bad");
   } finally {
     if (token === prepareToken) {
@@ -233,7 +238,7 @@ async function prepareCurrentImage() {
 }
 
 function handleFileChoice(file) {
-  if (!file) return;
+  if (!file || transferring) return;
   if (file.type && !file.type.startsWith("image/")) {
     setStatus(pictureStatus, t.pictureInvalidType, "bad");
     return;
@@ -307,7 +312,10 @@ async function handleSend() {
     lastSendDone = true;
     setStatus(sendStatus, t.sendDone, "good");
   } catch (error) {
-    if (error && error.name === "AbortError") {
+    if (!projector.connected) {
+      // A dropped link aborts the transfer too; it was not cancelled by the user.
+      setStatus(sendStatus, t.sendAfterDisconnect, "bad");
+    } else if (error && error.name === "AbortError") {
       setStatus(sendStatus, t.sendCancelled);
     } else {
       setStatus(sendStatus, (error && error.message) || t.sendFail, "bad");
@@ -372,7 +380,11 @@ dropZone.addEventListener("keydown", (event) => {
     dropZone.classList.remove("is-dragover");
   });
 });
-dropZone.addEventListener("drop", (event) => {
+// Accept drops anywhere. The drop zone is hidden once a picture is loaded, and
+// the browser would otherwise leave the page to open the dropped file.
+window.addEventListener("dragover", (event) => event.preventDefault());
+window.addEventListener("drop", (event) => {
+  event.preventDefault();
   const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
   handleFileChoice(file);
 });
@@ -380,6 +392,7 @@ dropZone.addEventListener("drop", (event) => {
 fileInput.addEventListener("change", (event) => {
   const file = event.target.files && event.target.files[0];
   handleFileChoice(file);
+  event.target.value = ""; // so picking the same file again still fires
 });
 
 rotateButton.addEventListener("click", () => {

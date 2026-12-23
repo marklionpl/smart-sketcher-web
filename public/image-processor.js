@@ -141,6 +141,21 @@ async function decodeImageSource(file) {
   }
 }
 
+// Decoding a big photo is slow, so keep the last one for when it is rotated.
+let lastDecoded = null;
+
+function decodeCached(file) {
+  if (!lastDecoded || lastDecoded.file !== file) {
+    if (lastDecoded) lastDecoded.promise.then((decoded) => decoded.cleanup()).catch(() => {});
+    const entry = { file, promise: decodeImageSource(file) };
+    entry.promise.catch(() => {
+      if (lastDecoded === entry) lastDecoded = null;
+    });
+    lastDecoded = entry;
+  }
+  return lastDecoded.promise;
+}
+
 /**
  * Decode an image File, rotate by quarter-turns, contain-fit onto a white
  * 160x128 canvas, and convert to Floyd-Steinberg RGB565 bytes.
@@ -153,63 +168,59 @@ export async function prepareImageFromFile(file, rotationQuarterTurns = 0) {
     throw new Error("Please choose an image file first.");
   }
 
-  const decoded = await decodeImageSource(file);
-  try {
-    const sourceWidth = decoded.width;
-    const sourceHeight = decoded.height;
-    if (!sourceWidth || !sourceHeight) {
-      throw new Error("The selected image has invalid dimensions.");
-    }
-
-    const turns = ((rotationQuarterTurns % 4) + 4) % 4;
-    const oddTurn = turns % 2 === 1;
-    const rotW = oddTurn ? sourceHeight : sourceWidth;
-    const rotH = oddTurn ? sourceWidth : sourceHeight;
-
-    const scale = Math.min(1, NATIVE_WIDTH / rotW, NATIVE_HEIGHT / rotH);
-    const drawW = Math.max(1, Math.round(rotW * scale));
-    const drawH = Math.max(1, Math.round(rotH * scale));
-    const unrotDrawW = oddTurn ? drawH : drawW;
-    const unrotDrawH = oddTurn ? drawW : drawH;
-
-    const canvas = document.createElement("canvas");
-    canvas.width = NATIVE_WIDTH;
-    canvas.height = NATIVE_HEIGHT;
-
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) {
-      throw new Error("Canvas 2D context is unavailable in this browser.");
-    }
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-
-    ctx.save();
-    ctx.translate(NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
-    ctx.rotate((turns * Math.PI) / 2);
-    ctx.drawImage(
-      decoded.source,
-      -unrotDrawW / 2,
-      -unrotDrawH / 2,
-      unrotDrawW,
-      unrotDrawH,
-    );
-    ctx.restore();
-
-    const imageData = ctx.getImageData(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
-    const { payload, previewRgba } = encodeRgb565FloydSteinberg(imageData.data);
-
-    return {
-      payload,
-      previewRgba,
-      width: NATIVE_WIDTH,
-      height: NATIVE_HEIGHT,
-      sourceWidth,
-      sourceHeight,
-    };
-  } finally {
-    decoded.cleanup();
+  const decoded = await decodeCached(file);
+  const sourceWidth = decoded.width;
+  const sourceHeight = decoded.height;
+  if (!sourceWidth || !sourceHeight) {
+    throw new Error("The selected image has invalid dimensions.");
   }
+
+  const turns = ((rotationQuarterTurns % 4) + 4) % 4;
+  const oddTurn = turns % 2 === 1;
+  const rotW = oddTurn ? sourceHeight : sourceWidth;
+  const rotH = oddTurn ? sourceWidth : sourceHeight;
+
+  const scale = Math.min(1, NATIVE_WIDTH / rotW, NATIVE_HEIGHT / rotH);
+  const drawW = Math.max(1, Math.round(rotW * scale));
+  const drawH = Math.max(1, Math.round(rotH * scale));
+  const unrotDrawW = oddTurn ? drawH : drawW;
+  const unrotDrawH = oddTurn ? drawW : drawH;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = NATIVE_WIDTH;
+  canvas.height = NATIVE_HEIGHT;
+
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) {
+    throw new Error("Canvas 2D context is unavailable in this browser.");
+  }
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  ctx.save();
+  ctx.translate(NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
+  ctx.rotate((turns * Math.PI) / 2);
+  ctx.drawImage(
+    decoded.source,
+    -unrotDrawW / 2,
+    -unrotDrawH / 2,
+    unrotDrawW,
+    unrotDrawH,
+  );
+  ctx.restore();
+
+  const imageData = ctx.getImageData(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+  const { payload, previewRgba } = encodeRgb565FloydSteinberg(imageData.data);
+
+  return {
+    payload,
+    previewRgba,
+    width: NATIVE_WIDTH,
+    height: NATIVE_HEIGHT,
+    sourceWidth,
+    sourceHeight,
+  };
 }

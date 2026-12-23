@@ -48,7 +48,7 @@ function sleepAbortable(ms, signal) {
 function withTimeout(promise, timeoutMs, message) {
   let timer = null;
   const timeoutPromise = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    timer = setTimeout(() => reject(new DOMException(message, "TimeoutError")), timeoutMs);
   });
   return Promise.race([promise, timeoutPromise]).finally(() => {
     if (timer !== null) clearTimeout(timer);
@@ -116,9 +116,6 @@ export class BleProjector {
         await this._disconnectSilently();
       }
 
-      device.removeEventListener("gattserverdisconnected", this._handleGattDisconnect);
-      device.addEventListener("gattserverdisconnected", this._handleGattDisconnect);
-
       const server = await device.gatt.connect();
       const characteristic = await this._findProjectorCharacteristic(server);
       if (!characteristic) {
@@ -144,6 +141,8 @@ export class BleProjector {
       this.server = server;
       this.characteristic = characteristic;
       this.useWriteWithoutResponse = Boolean(props.writeWithoutResponse);
+      // Adding the same listener twice is a no-op, so reconnecting is safe.
+      device.addEventListener("gattserverdisconnected", this._handleGattDisconnect);
 
       if (props.notify || props.indicate) {
         try {
@@ -236,18 +235,31 @@ export class BleProjector {
         await writeOnce(true);
         return;
       } catch (error) {
+        // A hung write is still pending, so a retry would be rejected too.
+        if (error.name === "TimeoutError") {
+          this._dropLink();
+          throw error;
+        }
         // Some Android devices with small ATT MTU reject 320-byte write-without-response;
         // fall back to write-with-response (BLE Long Write) if supported.
-        if (characteristic.properties && characteristic.properties.write) {
-          this.useWriteWithoutResponse = false;
-          await writeOnce(false);
-          return;
+        if (!characteristic.properties || !characteristic.properties.write) {
+          throw error;
         }
-        throw error;
+        this.useWriteWithoutResponse = false;
       }
     }
 
-    await writeOnce(false);
+    try {
+      await writeOnce(false);
+    } catch (error) {
+      if (error.name === "TimeoutError") this._dropLink();
+      throw error;
+    }
+  }
+
+  // Fires gattserverdisconnected, so the app can offer a clean reconnect.
+  _dropLink() {
+    if (this.device && this.device.gatt) this.device.gatt.disconnect();
   }
 
   async sendImage(payload, { signal, onProgress } = {}) {
