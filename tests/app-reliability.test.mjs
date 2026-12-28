@@ -171,7 +171,7 @@ async function waitFor(predicate, label = "condition", maxTicks = 50) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
-async function mountApp({ lang = "en" } = {}) {
+async function mountApp({ lang = "en", versionJson = null } = {}) {
   const elementsById = new Map();
   const make = (id, tag = "div", opts = {}) => {
     const el = new FakeElement(tag, { id, ...opts });
@@ -250,6 +250,7 @@ async function mountApp({ lang = "en" } = {}) {
   make("progress-percent", "span");
   const sendStatus = make("send-status", "p");
   make("action-status", "p");
+  const appVersion = make("app-version", "a", { classes: ["hidden"] });
 
   const selectorLists = {
     "[data-picker-tab]": [tabUpload, tabLibrary],
@@ -264,7 +265,7 @@ async function mountApp({ lang = "en" } = {}) {
   const winListeners = new Map();
 
   const documentMock = {
-    documentElement: { lang },
+    documentElement: { lang, dataset: {} },
     getElementById(id) {
       return elementsById.get(id) || null;
     },
@@ -368,6 +369,11 @@ async function mountApp({ lang = "en" } = {}) {
 
   let failLibraryImage = false;
   const fetchMock = async (url) => {
+    if (url === "/version.json") {
+      return versionJson
+        ? { ok: true, status: 200, async json() { return versionJson; } }
+        : { ok: false, status: 404 };
+    }
     if (url === "/library/manifest.json") {
       return { ok: true, status: 200, async json() { return MANIFEST_JSON; } };
     }
@@ -434,6 +440,7 @@ async function mountApp({ lang = "en" } = {}) {
       cancelButton,
       progressWrap,
       sendStatus,
+      appVersion,
     },
     window: windowMock,
     setWriteBehavior(fn) {
@@ -638,5 +645,52 @@ describe("app.js reliability fixes (PR #1 fixes 3-7)", () => {
     releaseWrite();
     await flushMicrotasks();
     assert.equal(app.elements.sendStatus.textContent, "Projektor rozłączony. Połącz ponownie, aby wysłać.");
+  });
+
+  it("renders stamped production build version badge in EN and PL", async () => {
+    const prodVersion = {
+      version: "1.3.0",
+      commit: "abc1234",
+      commitFull: "abc1234".padEnd(40, "0"),
+      branch: "main",
+      builtAt: "2026-12-28T13:15:00Z",
+    };
+
+    const appEn = await mountApp({ lang: "en", versionJson: prodVersion });
+    await waitFor(() => !appEn.elements.appVersion.classList.contains("hidden"), "EN version badge revealed");
+    assert.equal(appEn.elements.appVersion.textContent, "v1.3.0 · abc1234");
+    assert.equal(
+      appEn.elements.appVersion.href,
+      `https://github.com/marklionpl/smart-sketcher-web/commit/${prodVersion.commitFull}`,
+    );
+    assert.equal(appEn.elements.appVersion.title, "Built 2026-12-28T13:15:00Z (main)");
+    assert.equal(globalThis.document.documentElement.dataset.appVersion, "v1.3.0 · abc1234");
+
+    const appPl = await mountApp({ lang: "pl", versionJson: prodVersion });
+    await waitFor(() => !appPl.elements.appVersion.classList.contains("hidden"), "PL version badge revealed");
+    assert.equal(appPl.elements.appVersion.textContent, "v1.3.0 · abc1234");
+    assert.equal(
+      appPl.elements.appVersion.href,
+      `https://github.com/marklionpl/smart-sketcher-web/commit/${prodVersion.commitFull}`,
+    );
+    assert.equal(appPl.elements.appVersion.title, "Zbudowano 2026-12-28T13:15:00Z (main)");
+    assert.equal(globalThis.document.documentElement.dataset.appVersion, "v1.3.0 · abc1234");
+  });
+
+  it("renders dev baseline version badge with repo root URL and dev tooltip", async () => {
+    const devVersion = {
+      version: "1.3.0",
+      commit: "dev",
+      commitFull: "",
+      branch: "local",
+      builtAt: "",
+    };
+
+    const app = await mountApp({ lang: "en", versionJson: devVersion });
+    await waitFor(() => !app.elements.appVersion.classList.contains("hidden"), "dev version badge revealed");
+    assert.equal(app.elements.appVersion.textContent, "v1.3.0 · dev");
+    assert.equal(app.elements.appVersion.href, "https://github.com/marklionpl/smart-sketcher-web");
+    assert.equal(app.elements.appVersion.title, "Local development build");
+    assert.equal(globalThis.document.documentElement.dataset.appVersion, "v1.3.0 · dev");
   });
 });

@@ -28,12 +28,16 @@ Built and maintained by [**LEOTIK**](https://leotik.pl/).
 
 ## Project Structure
 
-Zero build step — everything in `public/` is served directly by **Cloudflare Workers Static Assets**.
+Everything in `public/` is served directly by **Cloudflare Workers Static Assets**, with a zero-dependency build step that stamps `public/version.json` and the Service Worker app cache name from `VERSION` and the current Git commit.
 
 ```text
+VERSION                     Canonical SemVer version (single source of truth)
 wrangler.jsonc              Cloudflare Workers Static Assets configuration
+scripts/
+  write-version.mjs         Zero-dep build-time version & SW cache stamper
 public/
   _headers                  Security baseline, CSP, Bluetooth Permissions-Policy, caching
+  version.json              Build metadata (dev baseline in git, stamped at deploy)
   index.html                English app & SEO landing page (/)
   pl/index.html             Polish app & SEO landing page (/pl/)
   404.html                  Branded not-found page with EN/PL links
@@ -41,7 +45,7 @@ public/
   app.js                    Bilingual UI controller & Service Worker registration
   ble-projector.js          Direct Web Bluetooth GATT client (160×128 RGB565)
   image-processor.js        Local Canvas resizing & Floyd-Steinberg RGB565 dithering
-  sw.js                     Offline-first Service Worker (EN + PL + fonts + icons)
+  sw.js                     Offline-first Service Worker (split app + library caches)
   manifest.webmanifest      PWA manifest
   robots.txt                Crawler directives
   sitemap.xml               Bilingual sitemap with hreflang alternates
@@ -61,7 +65,13 @@ Or serve `public/` over `http://localhost` with any static file server (Web Blue
 
 ## Deployment
 
-Production is deployed automatically via **Cloudflare Workers Builds** from branch `main` to `https://sketcher.leotik.pl/` (`root_directory: "/"`, `deploy_command: "npx wrangler@latest deploy"`, `path_includes: ["public/**", "wrangler.jsonc"]`).
+Production is deployed automatically via **Cloudflare Workers Builds** from branch `main` to `https://sketcher.leotik.pl/` (`root_directory: "/"`, `build_command: "node scripts/write-version.mjs"`, `deploy_command: "npx wrangler@latest deploy"`, `path_includes: ["public/**", "scripts/**", "VERSION", "wrangler.jsonc"]`).
+
+To inspect what the build stamper would generate without modifying tracked files:
+
+```powershell
+node scripts/write-version.mjs --dry-run
+```
 
 ## Credits
 

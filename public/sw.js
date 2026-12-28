@@ -1,4 +1,5 @@
-const CACHE_NAME = "smart-sketcher-v6";
+const APP_CACHE_NAME = "smart-sketcher-app-v1.3.0-dev";
+const LIBRARY_CACHE_NAME = "smart-sketcher-library-v1";
 const PRECACHE_URLS = [
   "/",
   "/pl/",
@@ -7,6 +8,7 @@ const PRECACHE_URLS = [
   "/ble-projector.js",
   "/image-processor.js",
   "/step-renderer.js",
+  "/version.json",
   "/manifest.webmanifest",
   "/library/manifest.json",
   "/icons/icon-192.png",
@@ -29,7 +31,7 @@ const PRECACHE_URLS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
+    caches.open(APP_CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
   );
   self.skipWaiting();
 });
@@ -39,7 +41,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key !== APP_CACHE_NAME && key !== LIBRARY_CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
@@ -64,7 +66,7 @@ self.addEventListener("message", (event) => {
 
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(CACHE_NAME);
+      const cache = await caches.open(LIBRARY_CACHE_NAME);
       let done = 0;
       let failed = 0;
       const total = validUrls.length;
@@ -110,7 +112,8 @@ self.addEventListener("fetch", (event) => {
       .then((response) => {
         if (response && response.status === 200 && !response.redirected) {
           const clone = response.clone();
-          event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)));
+          const targetCache = url.pathname.startsWith("/library/") ? LIBRARY_CACHE_NAME : APP_CACHE_NAME;
+          event.waitUntil(caches.open(targetCache).then((cache) => cache.put(request, clone)));
         }
         return response;
       })

@@ -1291,6 +1291,20 @@ details[open] .drawer-chevron {
   color: var(--cyan);
 }
 
+.footer__links a.footer__version {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #94a3b8;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.footer__links a.footer__version:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
 .footer__legal {
   margin: 16px 0 0;
   font-size: 0.8rem;

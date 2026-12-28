@@ -15,7 +15,7 @@ import {
   renderStepFrame,
 } from "./step-renderer.js";
 
-const OFFLINE_CACHE_NAME = "smart-sketcher-v6";
+const LIBRARY_CACHE_NAME = "smart-sketcher-library-v1";
 const BUTTON_DEBOUNCE_MS = 350;
 
 const STRINGS = {
@@ -80,6 +80,8 @@ const STRINGS = {
     actionSent: (label) => `${label} sent.`,
     actionFail: "Command failed.",
     actionLabels: { previous: "Previous", replay: "Replay", next: "Next" },
+    versionBuiltTooltip: (builtAt, branch) => `Built ${builtAt} (${branch})`,
+    versionDevTooltip: "Local development build",
   },
   pl: {
     pillConnecting: "Łączenie…",
@@ -142,6 +144,8 @@ const STRINGS = {
     actionSent: (label) => `Wysłano: ${label}.`,
     actionFail: "Polecenie nie powiodło się.",
     actionLabels: { previous: "Poprzedni", replay: "Powtórz", next: "Następny" },
+    versionBuiltTooltip: (builtAt, branch) => `Zbudowano ${builtAt} (${branch})`,
+    versionDevTooltip: "Lokalna wersja deweloperska",
   },
 };
 
@@ -223,6 +227,7 @@ const sendStatus = $("send-status");
 
 const actionButtons = [...document.querySelectorAll("[data-action]")];
 const actionStatus = $("action-status");
+const appVersionLink = $("app-version");
 
 let selectedSource = null;
 let libraryManifest = null;
@@ -646,7 +651,7 @@ function getOfflinePackUrls() {
 async function checkOfflinePackStatus() {
   if (!libraryManifest || !("caches" in window)) return;
   try {
-    const cache = await caches.open(OFFLINE_CACHE_NAME);
+    const cache = await caches.open(LIBRARY_CACHE_NAME);
     const urls = getOfflinePackUrls();
     const checks = await Promise.all(urls.map((url) => cache.match(url)));
     offlineSaved = urls.length > 0 && checks.every(Boolean);
@@ -685,7 +690,7 @@ async function loadLibraryManifest() {
 }
 
 async function cacheUrlsDirectly(urls, onProgress) {
-  const cache = await caches.open(OFFLINE_CACHE_NAME);
+  const cache = await caches.open(LIBRARY_CACHE_NAME);
   let done = 0;
   let failed = 0;
   for (const url of urls) {
@@ -1375,5 +1380,32 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+async function loadBuildVersion() {
+  if (!appVersionLink) return;
+  try {
+    const response = await fetch("/version.json");
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!data || typeof data.version !== "string" || !data.version.trim()) return;
+    const label = data.commit ? `v${data.version} · ${data.commit}` : `v${data.version}`;
+    appVersionLink.textContent = label;
+    if (typeof data.commitFull === "string" && /^[0-9a-f]{40}$/i.test(data.commitFull)) {
+      appVersionLink.href = `https://github.com/marklionpl/smart-sketcher-web/commit/${data.commitFull.toLowerCase()}`;
+      const builtText = data.builtAt || "";
+      appVersionLink.title = builtText
+        ? t.versionBuiltTooltip(builtText, data.branch || "main")
+        : (data.branch || "main");
+    } else {
+      appVersionLink.href = "https://github.com/marklionpl/smart-sketcher-web";
+      appVersionLink.title = t.versionDevTooltip;
+    }
+    appVersionLink.classList.remove("hidden");
+    document.documentElement.dataset.appVersion = label;
+  } catch {
+    // Non-blocking.
+  }
+}
+
 syncUi();
 loadLibraryManifest();
+loadBuildVersion();

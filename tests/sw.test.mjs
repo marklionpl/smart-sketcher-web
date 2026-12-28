@@ -16,48 +16,72 @@ function loadServiceWorker({
     throw new Error("offline");
   },
   initialCache = new Map(),
+  initialCaches = null,
 } = {}) {
   const listeners = new Map();
   const puts = [];
   const waitUntilPromises = [];
-  const cacheMap = new Map(initialCache);
+  const deletedCaches = [];
+  const openedCaches = [];
+  const namedCaches = new Map();
 
-  const cacheObj = {
-    async addAll(urls) {
-      for (const u of urls) {
-        cacheMap.set(u, { url: u, status: 200 });
-      }
-    },
-    async match(req) {
-      const key = typeof req === "string" ? req : req.url;
-      if (cacheMap.has(key)) return cacheMap.get(key);
-      try {
-        const parsed = new URL(key, origin);
-        if (cacheMap.has(parsed.pathname)) return cacheMap.get(parsed.pathname);
-      } catch {
-        // Ignore URL parse errors in test mock.
-      }
-      return undefined;
-    },
-    async put(req, response) {
-      const key = typeof req === "string" ? req : req.url;
-      puts.push({ key, response });
-      cacheMap.set(key, response);
-    },
-  };
+  function makeCacheObj(name, seedMap = new Map()) {
+    const store = new Map(seedMap);
+    return {
+      store,
+      async addAll(urls) {
+        for (const u of urls) {
+          store.set(u, { url: u, status: 200 });
+        }
+      },
+      async match(req) {
+        const key = typeof req === "string" ? req : req.url;
+        if (store.has(key)) return store.get(key);
+        try {
+          const parsed = new URL(key, origin);
+          if (store.has(parsed.pathname)) return store.get(parsed.pathname);
+        } catch {
+          // Ignore URL parse errors in test mock.
+        }
+        return undefined;
+      },
+      async put(req, response) {
+        const key = typeof req === "string" ? req : req.url;
+        puts.push({ cacheName: name, key, response });
+        store.set(key, response);
+      },
+    };
+  }
+
+  if (initialCaches) {
+    for (const [name, entries] of Object.entries(initialCaches)) {
+      namedCaches.set(name, makeCacheObj(name, entries));
+    }
+  } else if (initialCache.size > 0) {
+    namedCaches.set("default", makeCacheObj("default", initialCache));
+  }
 
   const caches = {
-    async open() {
-      return cacheObj;
+    async open(name) {
+      openedCaches.push(name);
+      if (!namedCaches.has(name)) {
+        namedCaches.set(name, makeCacheObj(name));
+      }
+      return namedCaches.get(name);
     },
     async keys() {
-      return [];
+      return Array.from(namedCaches.keys());
     },
-    async delete() {
-      return true;
+    async delete(name) {
+      deletedCaches.push(name);
+      return namedCaches.delete(name);
     },
     async match(req) {
-      return cacheObj.match(req);
+      for (const cacheObj of namedCaches.values()) {
+        const hit = await cacheObj.match(req);
+        if (hit) return hit;
+      }
+      return undefined;
     },
   };
 
@@ -101,66 +125,159 @@ function loadServiceWorker({
     return { responded, waitUntilPromises };
   }
 
-  return { source, cacheMap, puts, waitUntilPromises, dispatch };
+  return {
+    source,
+    namedCaches,
+    openedCaches,
+    deletedCaches,
+    puts,
+    waitUntilPromises,
+    dispatch,
+  };
 }
 
-describe("public/sw.js offline caching & fallback (PR #1 fix 9)", () => {
-  it("keeps CACHE_NAME in sync with OFFLINE_CACHE_NAME in public/app.js", () => {
+describe("public/sw.js split app & library caches", () => {
+  it("keeps LIBRARY_CACHE_NAME in sync between public/sw.js and public/app.js and versions APP_CACHE_NAME", () => {
     const swSource = fs.readFileSync(SW_PATH, "utf8");
     const appSource = fs.readFileSync(APP_PATH, "utf8");
 
-    const swMatch = /const CACHE_NAME = "([^"]+)";/.exec(swSource);
-    const appMatch = /const OFFLINE_CACHE_NAME = "([^"]+)";/.exec(appSource);
-    assert.ok(swMatch, "CACHE_NAME missing in public/sw.js");
-    assert.ok(appMatch, "OFFLINE_CACHE_NAME missing in public/app.js");
-    assert.equal(swMatch[1], "smart-sketcher-v6");
-    assert.equal(appMatch[1], swMatch[1]);
+    const swAppMatch = /^const APP_CACHE_NAME = "([^"]+)";$/m.exec(swSource);
+    const swLibMatch = /^const LIBRARY_CACHE_NAME = "([^"]+)";$/m.exec(swSource);
+    const appLibMatch = /const LIBRARY_CACHE_NAME = "([^"]+)";/.exec(appSource);
+
+    assert.ok(swAppMatch, "APP_CACHE_NAME missing in public/sw.js");
+    assert.ok(swLibMatch, "LIBRARY_CACHE_NAME missing in public/sw.js");
+    assert.ok(appLibMatch, "LIBRARY_CACHE_NAME missing in public/app.js");
+    assert.ok(
+      swAppMatch[1].startsWith("smart-sketcher-app-v"),
+      `APP_CACHE_NAME must start with smart-sketcher-app-v (got ${swAppMatch[1]})`
+    );
+    assert.equal(swLibMatch[1], "smart-sketcher-library-v1");
+    assert.equal(appLibMatch[1], swLibMatch[1]);
   });
 
-  it("precaches / and /pl/ instead of redirecting /index.html and /pl/index.html", () => {
+  it("precaches /version.json, /, and /pl/ while excluding redirecting index.html paths", () => {
     const swSource = fs.readFileSync(SW_PATH, "utf8");
     const match = /const PRECACHE_URLS = \[([\s\S]*?)\];/.exec(swSource);
     assert.ok(match, "PRECACHE_URLS missing in public/sw.js");
     const urls = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 
+    assert.ok(urls.includes("/version.json"), "PRECACHE_URLS must include /version.json");
     assert.ok(urls.includes("/"), "PRECACHE_URLS must include /");
     assert.ok(urls.includes("/pl/"), "PRECACHE_URLS must include /pl/");
     assert.ok(!urls.includes("/index.html"), "PRECACHE_URLS must not include /index.html");
     assert.ok(!urls.includes("/pl/index.html"), "PRECACHE_URLS must not include /pl/index.html");
   });
 
-  it("wraps cache writes in event.waitUntil and skips redirected responses", async () => {
-    const normalRes = {
-      status: 200,
-      redirected: false,
-      clone() {
-        return { ...normalRes, cloned: true };
+  it("deletes legacy and older app caches on activate while preserving APP_CACHE_NAME and LIBRARY_CACHE_NAME", async () => {
+    const swSource = fs.readFileSync(SW_PATH, "utf8");
+    const appCacheName = /^const APP_CACHE_NAME = "([^"]+)";$/m.exec(swSource)[1];
+    const libraryCacheName = /^const LIBRARY_CACHE_NAME = "([^"]+)";$/m.exec(swSource)[1];
+
+    const sw = loadServiceWorker({
+      initialCaches: {
+        "smart-sketcher-v6": new Map(),
+        "smart-sketcher-app-v1.2.0-old1234": new Map(),
+        [appCacheName]: new Map(),
+        [libraryCacheName]: new Map(),
       },
-    };
-    const redirectedRes = {
-      status: 200,
-      redirected: true,
-      clone() {
-        return { ...redirectedRes, cloned: true };
+    });
+
+    const { waitUntilPromises } = sw.dispatch("activate", {});
+    await Promise.all(waitUntilPromises);
+
+    assert.deepEqual(
+      sw.deletedCaches.sort(),
+      ["smart-sketcher-app-v1.2.0-old1234", "smart-sketcher-v6"].sort()
+    );
+    assert.ok(sw.namedCaches.has(appCacheName), "activate must keep APP_CACHE_NAME");
+    assert.ok(sw.namedCaches.has(libraryCacheName), "activate must keep LIBRARY_CACHE_NAME");
+  });
+
+  it("stores CACHE_URLS offline pack files in LIBRARY_CACHE_NAME", async () => {
+    const posted = [];
+    const sw = loadServiceWorker({
+      fetchImpl: async (url) => ({ ok: true, status: 200, url }),
+    });
+
+    const { waitUntilPromises } = sw.dispatch("message", {
+      data: {
+        type: "CACHE_URLS",
+        urls: ["/library/img/dino-trex.webp"],
       },
+      ports: [
+        {
+          postMessage(msg) {
+            posted.push(msg);
+          },
+        },
+      ],
+    });
+    await Promise.all(waitUntilPromises);
+
+    assert.equal(sw.puts.length, 1);
+    assert.equal(sw.puts[0].cacheName, "smart-sketcher-library-v1");
+    assert.equal(sw.puts[0].key, "/library/img/dino-trex.webp");
+    assert.deepEqual({ ...posted.at(-1) }, {
+      type: "CACHE_DONE",
+      cached: 1,
+      total: 1,
+      failed: 0,
+    });
+  });
+
+  it("routes /library/ fetches to LIBRARY_CACHE_NAME, app assets to APP_CACHE_NAME, wraps writes in event.waitUntil, and skips redirects", async () => {
+    const swSource = fs.readFileSync(SW_PATH, "utf8");
+    const appCacheName = /^const APP_CACHE_NAME = "([^"]+)";$/m.exec(swSource)[1];
+
+    const makeRes = (marker, redirected = false) => {
+      const res = {
+        status: 200,
+        redirected,
+        marker,
+        clone() {
+          return { ...res, cloned: true };
+        },
+      };
+      return res;
     };
 
-    const swNormal = loadServiceWorker({ fetchImpl: async () => normalRes });
-    const res1 = swNormal.dispatch("fetch", {
+    const libRes = makeRes("lib");
+    const appRes = makeRes("app");
+    const redirectRes = makeRes("redirect", true);
+
+    const swLib = loadServiceWorker({ fetchImpl: async () => libRes });
+    const libEvent = swLib.dispatch("fetch", {
+      request: {
+        method: "GET",
+        url: "https://sketcher.leotik.pl/library/img/dino-trex.webp",
+        mode: "no-cors",
+      },
+    });
+    assert.equal(await libEvent.responded, libRes);
+    assert.equal(libEvent.waitUntilPromises.length, 1, "cache.put must be passed to event.waitUntil");
+    await Promise.all(libEvent.waitUntilPromises);
+    assert.equal(swLib.puts.length, 1);
+    assert.equal(swLib.puts[0].cacheName, "smart-sketcher-library-v1");
+    assert.equal(swLib.puts[0].key, "https://sketcher.leotik.pl/library/img/dino-trex.webp");
+
+    const swApp = loadServiceWorker({ fetchImpl: async () => appRes });
+    const appEvent = swApp.dispatch("fetch", {
       request: { method: "GET", url: "https://sketcher.leotik.pl/styles.css", mode: "no-cors" },
     });
-    assert.equal(await res1.responded, normalRes);
-    assert.equal(res1.waitUntilPromises.length, 1, "cache.put must be passed to event.waitUntil");
-    await Promise.all(res1.waitUntilPromises);
-    assert.equal(swNormal.puts.length, 1);
-    assert.equal(swNormal.puts[0].key, "https://sketcher.leotik.pl/styles.css");
+    assert.equal(await appEvent.responded, appRes);
+    assert.equal(appEvent.waitUntilPromises.length, 1, "cache.put must be passed to event.waitUntil");
+    await Promise.all(appEvent.waitUntilPromises);
+    assert.equal(swApp.puts.length, 1);
+    assert.equal(swApp.puts[0].cacheName, appCacheName);
+    assert.equal(swApp.puts[0].key, "https://sketcher.leotik.pl/styles.css");
 
-    const swRedirect = loadServiceWorker({ fetchImpl: async () => redirectedRes });
-    const res2 = swRedirect.dispatch("fetch", {
+    const swRedirect = loadServiceWorker({ fetchImpl: async () => redirectRes });
+    const redirectEvent = swRedirect.dispatch("fetch", {
       request: { method: "GET", url: "https://sketcher.leotik.pl/index.html", mode: "navigate" },
     });
-    assert.equal(await res2.responded, redirectedRes);
-    await Promise.all(res2.waitUntilPromises);
+    assert.equal(await redirectEvent.responded, redirectRes);
+    await Promise.all(redirectEvent.waitUntilPromises);
     assert.equal(swRedirect.puts.length, 0, "redirected responses must not be cached");
   });
 
