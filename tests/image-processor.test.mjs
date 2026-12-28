@@ -10,6 +10,7 @@ import {
   applyPhotoToSketch,
   encodeRgb565Direct,
   encodeRgb565FloydSteinberg,
+  prepareImageFromFile,
   processPreparedRgba,
 } from "../public/image-processor.js";
 
@@ -310,5 +311,104 @@ describe("applyPhotoToSketch", () => {
     }
     const avgMs = (performance.now() - t0) / iterations;
     assert.ok(avgMs < 15, `Expected applyPhotoToSketch < 15ms avg (target < 5ms), got ${avgMs.toFixed(2)}ms`);
+  });
+});
+
+describe("prepareImageFromFile decode cache (PR #1 fix 8)", () => {
+  it("decodes once per file across rotations, closes previous bitmap on swap, and evicts failures", async () => {
+    const origCreateImageBitmap = globalThis.createImageBitmap;
+    const origDocument = globalThis.document;
+    const origImage = globalThis.Image;
+    const origCreateObjectURL = globalThis.URL.createObjectURL;
+    const origRevokeObjectURL = globalThis.URL.revokeObjectURL;
+
+    let decodeCalls = 0;
+    const closedBitmaps = [];
+    let failDecode = false;
+
+    globalThis.createImageBitmap = async (file) => {
+      decodeCalls += 1;
+      if (failDecode) {
+        throw new Error("bitmap decode failed");
+      }
+      const id = `${file.name}#${decodeCalls}`;
+      return {
+        id,
+        width: 160,
+        height: 128,
+        close() {
+          closedBitmaps.push(id);
+        },
+      };
+    };
+    globalThis.Image = class FailingImage {
+      set src(_v) {
+        queueMicrotask(() => {
+          if (this.onerror) this.onerror(new Error("img decode failed"));
+        });
+      }
+    };
+    globalThis.URL.createObjectURL = () => "blob:cache-test";
+    globalThis.URL.revokeObjectURL = () => {};
+    globalThis.document = {
+      createElement() {
+        return {
+          width: NATIVE_WIDTH,
+          height: NATIVE_HEIGHT,
+          getContext() {
+            return {
+              fillStyle: "#ffffff",
+              imageSmoothingEnabled: true,
+              imageSmoothingQuality: "high",
+              fillRect() {},
+              save() {},
+              restore() {},
+              translate() {},
+              rotate() {},
+              drawImage() {},
+              getImageData() {
+                return { data: new Uint8ClampedArray(RGBA_LENGTH).fill(255) };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    try {
+      const fileA = { name: "photo-a.jpg" };
+      const r0 = await prepareImageFromFile(fileA, 0, { mode: "outline", strength: 60 });
+      const r1 = await prepareImageFromFile(fileA, 1, { mode: "outline", strength: 60 });
+      const r2 = await prepareImageFromFile(fileA, 2, { mode: "outline", strength: 60 });
+
+      assert.equal(decodeCalls, 1, "rotating the same File must decode only once");
+      assert.equal(closedBitmaps.length, 0, "cached bitmap must stay open across rotations");
+      for (const res of [r0, r1, r2]) {
+        assert.equal(res.payload.length, RGB565_OUTPUT_BYTES);
+        assert.equal(res.sourceRgba.length, RGBA_LENGTH);
+      }
+
+      const fileB = { name: "photo-b.jpg" };
+      await prepareImageFromFile(fileB, 0);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(decodeCalls, 2);
+      assert.deepEqual(closedBitmaps, ["photo-a.jpg#1"]);
+
+      // A failed decode must evict itself so retrying the same file attempts decode again.
+      const badFile = { name: "corrupt.jpg" };
+      failDecode = true;
+      await assert.rejects(() => prepareImageFromFile(badFile, 0));
+      assert.equal(decodeCalls, 3);
+
+      failDecode = false;
+      await prepareImageFromFile(badFile, 0);
+      assert.equal(decodeCalls, 4, "failed entry must be evicted before retry");
+    } finally {
+      globalThis.createImageBitmap = origCreateImageBitmap;
+      globalThis.document = origDocument;
+      globalThis.Image = origImage;
+      globalThis.URL.createObjectURL = origCreateObjectURL;
+      globalThis.URL.revokeObjectURL = origRevokeObjectURL;
+    }
   });
 });
