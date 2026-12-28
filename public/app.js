@@ -15,7 +15,7 @@ import {
   renderStepFrame,
 } from "./step-renderer.js";
 
-const OFFLINE_CACHE_NAME = "smart-sketcher-v5";
+const OFFLINE_CACHE_NAME = "smart-sketcher-v6";
 const BUTTON_DEBOUNCE_MS = 350;
 
 const STRINGS = {
@@ -243,6 +243,7 @@ let stepSessionActive = false;
 let lastProjectedPayload = null;
 let lastPreviewRgba = null;
 let pendingStepAction = null;
+let kidModeStatusMessage = "";
 let lastHardwareButtonAt = 0;
 let soundEnabled = true;
 let audioCtx = null;
@@ -386,9 +387,10 @@ function syncUi() {
     if (kidNextButton) kidNextButton.disabled = disableNext;
     if (kidModeButton) kidModeButton.disabled = !preparedPayload;
     if (kidModeStatus && !transferring) {
-      kidModeStatus.textContent = connected
-        ? (stepSessionActive ? t.stepReady : t.stepNeedSend)
-        : t.stepNeedSend;
+      kidModeStatus.textContent = kidModeStatusMessage
+        || (connected
+          ? (stepSessionActive ? t.stepReady : t.stepNeedSend)
+          : t.stepNeedSend);
     }
     sendButton.textContent = (lastSendDone && stepSessionActive)
       ? t.resendStepBtn(currentStep)
@@ -402,6 +404,10 @@ function syncUi() {
   }
 
   rotateButton.disabled = !selectedSource || transferring;
+  fileInput.disabled = transferring;
+  pickerTabButtons.forEach((button) => {
+    button.disabled = transferring;
+  });
   if (backToLibraryButton) {
     backToLibraryButton.classList.toggle("hidden", !selectedSource || selectedSource.type !== "library");
     backToLibraryButton.disabled = transferring;
@@ -774,6 +780,7 @@ async function prepareCurrentImage({ autoSendStep = false, forceFullSend = false
   const token = ++prepareToken;
   preparedPayload = null;
   lastSendDone = false;
+  kidModeStatusMessage = "";
   if (!isStepModeActive()) {
     sourceRgba = null;
   }
@@ -823,6 +830,14 @@ async function prepareCurrentImage({ autoSendStep = false, forceFullSend = false
     if (token !== prepareToken) return;
     if (!isStepModeActive()) sourceRgba = null;
     preparedPayload = null;
+    lastPreviewRgba = null;
+    // Don't leave the previous picture on screen as if it were this one.
+    previewArea.classList.add("hidden");
+    if (libraryPanel) libraryPanel.classList.toggle("hidden", activeTab !== "library");
+    if (uploadPanel) uploadPanel.classList.toggle("hidden", activeTab !== "upload");
+    if (activeTab === "upload") dropZone.classList.remove("hidden");
+    progressWrap.classList.add("hidden");
+    setStatus(sendStatus, "");
     const fallbackMsg = isStepModeActive() ? t.stepLoadFail : t.pictureFail;
     setStatus(pictureStatus, (error && error.message) || fallbackMsg, "bad");
   } finally {
@@ -842,6 +857,7 @@ async function sendCurrentStep({ forceFull = false } = {}) {
   progressBar.style.width = "0%";
   progressPercent.textContent = "0%";
   setStatus(sendStatus, t.stepSending);
+  kidModeStatusMessage = "";
   if (kidModeStatus) kidModeStatus.textContent = t.stepSending;
   syncUi();
 
@@ -866,11 +882,18 @@ async function sendCurrentStep({ forceFull = false } = {}) {
     setStatus(sendStatus, sentMsg, "good");
     if (kidModeStatus) kidModeStatus.textContent = t.stepReady;
   } catch (error) {
-    if (error && error.name === "AbortError") {
+    if (!projector.connected) {
+      // A dropped link aborts the transfer too; it was not cancelled by the user.
+      kidModeStatusMessage = t.sendAfterDisconnect;
+      setStatus(sendStatus, t.sendAfterDisconnect, "bad");
+      if (kidModeStatus) kidModeStatus.textContent = t.sendAfterDisconnect;
+    } else if (error && error.name === "AbortError") {
+      kidModeStatusMessage = t.sendCancelled;
       setStatus(sendStatus, t.sendCancelled);
       if (kidModeStatus) kidModeStatus.textContent = t.sendCancelled;
     } else {
       const msg = (error && error.message) || t.sendFail;
+      kidModeStatusMessage = msg;
       setStatus(sendStatus, msg, "bad");
       if (kidModeStatus) kidModeStatus.textContent = msg;
     }
@@ -919,6 +942,7 @@ function handleDrawModeChange(nextMode) {
   stepSessionActive = false;
   lastProjectedPayload = null;
   pendingStepAction = null;
+  kidModeStatusMessage = "";
   if (drawMode === "steps") {
     currentStep = 1;
     stepCount = selectedSource.item.stepCount;
@@ -1003,12 +1027,13 @@ function handleLibraryChoice(item) {
   stepSessionActive = false;
   lastProjectedPayload = null;
   pendingStepAction = null;
+  kidModeStatusMessage = "";
   renderLibraryGrid();
   prepareCurrentImage();
 }
 
 function handleFileChoice(file) {
-  if (!file) return;
+  if (!file || transferring) return;
   if (file.type && !file.type.startsWith("image/")) {
     setStatus(pictureStatus, t.pictureInvalidType, "bad");
     return;
@@ -1025,6 +1050,7 @@ function handleFileChoice(file) {
   stepSessionActive = false;
   lastProjectedPayload = null;
   pendingStepAction = null;
+  kidModeStatusMessage = "";
   renderLibraryGrid();
   prepareCurrentImage();
 }
@@ -1037,6 +1063,7 @@ async function handleConnect({ acceptAll = false } = {}) {
 
   try {
     const info = await projector.connect({ acceptAll });
+    kidModeStatusMessage = "";
     setStatus(connectStatus, t.connectOk(info.name), "good");
     if (preparedPayload) {
       setStatus(sendStatus, t.sendReady);
@@ -1060,6 +1087,7 @@ async function handleDisconnect() {
   try {
     await projector.disconnect();
     lastSendDone = false;
+    kidModeStatusMessage = "";
     setStatus(connectStatus, t.disconnected);
   } catch (error) {
     setStatus(connectStatus, (error && error.message) || t.disconnectFail, "bad");
@@ -1099,7 +1127,10 @@ async function handleSend() {
     stepSessionActive = false;
     setStatus(sendStatus, t.sendDone, "good");
   } catch (error) {
-    if (error && error.name === "AbortError") {
+    if (!projector.connected) {
+      // A dropped link aborts the transfer too; it was not cancelled by the user.
+      setStatus(sendStatus, t.sendAfterDisconnect, "bad");
+    } else if (error && error.name === "AbortError") {
       setStatus(sendStatus, t.sendCancelled);
     } else {
       setStatus(sendStatus, (error && error.message) || t.sendFail, "bad");
@@ -1164,7 +1195,11 @@ dropZone.addEventListener("keydown", (event) => {
     dropZone.classList.remove("is-dragover");
   });
 });
-dropZone.addEventListener("drop", (event) => {
+// Accept drops anywhere. The drop zone is hidden once a picture is loaded, and
+// the browser would otherwise leave the page to open the dropped file.
+window.addEventListener("dragover", (event) => event.preventDefault());
+window.addEventListener("drop", (event) => {
+  event.preventDefault();
   const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
   handleFileChoice(file);
 });
@@ -1172,6 +1207,7 @@ dropZone.addEventListener("drop", (event) => {
 fileInput.addEventListener("change", (event) => {
   const file = event.target.files && event.target.files[0];
   handleFileChoice(file);
+  event.target.value = ""; // so picking the same file again still fires
 });
 
 modeButtons.forEach((button) => {
@@ -1197,7 +1233,7 @@ if (strengthSlider) {
 pickerTabButtons.forEach((button) => {
   button.addEventListener("click", () => {
     const tab = button.dataset.pickerTab;
-    if (!tab) return;
+    if (!tab || transferring) return;
     setActiveTab(tab, { revealPanel: true });
   });
 });
