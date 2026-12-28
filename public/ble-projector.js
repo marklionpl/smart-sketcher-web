@@ -5,18 +5,76 @@
  * protocol from app/main.py directly in the browser.
  */
 
-import { NATIVE_HEIGHT, RGB565_LINE_BYTES, RGB565_OUTPUT_BYTES } from "./image-processor.js";
+import {
+  NATIVE_HEIGHT,
+  NATIVE_WIDTH,
+  RGB565_LINE_BYTES,
+  RGB565_OUTPUT_BYTES,
+} from "./image-processor.js";
 
 export const PROJECTOR_CHARACTERISTIC_UUID = "0000ffe3-0000-1000-8000-00805f9b34fb";
 export const CANDIDATE_SERVICES = [0xffe0, 0xffe1, 0xffe2, 0xffe3, 0xffe4, 0xffe5, 0xfff0, 0xff00];
 export const SEND_IMAGE_COMMAND = new Uint8Array([0x01, 0x00, 0x00, 0x00, 0x50, 0x00, 0x01, 0x00]);
+export const PARTIAL_CHUNK_BYTES = 320;
 export const DEVICE_COMMANDS = {
   next: new Uint8Array([0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
   previous: new Uint8Array([0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
   replay: new Uint8Array([0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
 };
 export const LINE_DELAY_MS = 50;
+export const MAX_IN_FLIGHT = 6;
+export const ACK_FALLBACK_MS = 250;
+export const ACK_STALL_TIMEOUT_MS = 600;
+export const FALLBACK_LINE_DELAY_MS = 20;
+export const DONE_TIMEOUT_MS = 2500;
 export const WRITE_TIMEOUT_MS = 10000;
+
+function decodeAscii(dataView) {
+  if (!dataView) return "";
+  const bytes = dataView instanceof Uint8Array
+    ? dataView
+    : new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    if (b >= 32 && b <= 126) {
+      out += String.fromCharCode(b);
+    }
+  }
+  return out;
+}
+
+const BUTTON_EVENT_MAP = {
+  "04": "next",
+  "02": "previous",
+  "08": "replay",
+  "01": "next",
+};
+
+const BUTTON_EVENT_RE = /UserInterrupted_00_(01|02|04|08)(?![0-9A-Za-z])/;
+
+/**
+ * Decode physical projector button notifications (`UserInterrupted_00_XX`).
+ *
+ * Returns `{ action: "next"|"previous"|"replay", code: "00_XX" }`, or `null`
+ * for non-button notifications (`OK`, `Done`, `UserInterrupted_BR_99`, etc.).
+ *
+ * @param {DataView|Uint8Array|string|null|undefined} dataViewOrString
+ * @returns {{ action: "next"|"previous"|"replay", code: string } | null}
+ */
+export function parseProjectorButtonEvent(dataViewOrString) {
+  if (dataViewOrString == null) return null;
+  const text = typeof dataViewOrString === "string"
+    ? dataViewOrString
+    : decodeAscii(dataViewOrString);
+  if (!text) return null;
+  const match = BUTTON_EVENT_RE.exec(text);
+  if (!match) return null;
+  const suffix = match[1];
+  const action = BUTTON_EVENT_MAP[suffix];
+  if (!action) return null;
+  return { action, code: `00_${suffix}` };
+}
 
 export function isWebBluetoothSupported() {
   return Boolean(typeof navigator !== "undefined" && navigator.bluetooth);
@@ -56,15 +114,27 @@ function withTimeout(promise, timeoutMs, message) {
 }
 
 export class BleProjector {
-  constructor({ onDisconnect } = {}) {
+  constructor({ onDisconnect, onNotification } = {}) {
     this.device = null;
     this.server = null;
     this.characteristic = null;
     this.useWriteWithoutResponse = false;
     this.busy = false;
     this.onDisconnect = typeof onDisconnect === "function" ? onDisconnect : () => {};
+    this.onNotification = typeof onNotification === "function" ? onNotification : null;
+    this._transferNotificationHook = null;
+    this._transferDisconnectHook = null;
     this._handleGattDisconnect = this._handleGattDisconnect.bind(this);
-    this._handleNotification = () => {};
+    this._handleNotification = (event) => {
+      const value = event && event.target && event.target.value;
+      if (!value) return;
+      if (this._transferNotificationHook) {
+        this._transferNotificationHook(value, event);
+      }
+      if (this.onNotification) {
+        this.onNotification(value, event);
+      }
+    };
   }
 
   get connected() {
@@ -91,6 +161,9 @@ export class BleProjector {
   _handleGattDisconnect() {
     const wasConnected = Boolean(this.device);
     this._clearConnectionState();
+    if (this._transferDisconnectHook) {
+      this._transferDisconnectHook();
+    }
     if (wasConnected) {
       this.onDisconnect();
     }
@@ -236,7 +309,7 @@ export class BleProjector {
         return;
       } catch (error) {
         // A hung write is still pending, so a retry would be rejected too.
-        if (error.name === "TimeoutError") {
+        if (error && error.name === "TimeoutError") {
           this._dropLink();
           throw error;
         }
@@ -252,49 +325,235 @@ export class BleProjector {
     try {
       await writeOnce(false);
     } catch (error) {
-      if (error.name === "TimeoutError") this._dropLink();
+      if (error && error.name === "TimeoutError") this._dropLink();
       throw error;
     }
   }
 
   // Fires gattserverdisconnected, so the app can offer a clean reconnect.
   _dropLink() {
-    if (this.device && this.device.gatt) this.device.gatt.disconnect();
+    if (this.device && this.device.gatt) {
+      try {
+        this.device.gatt.disconnect();
+      } catch {
+        // Ignore disconnect errors.
+      }
+    }
   }
 
-  async sendImage(payload, { signal, onProgress } = {}) {
+  async _streamRgb565(commandBytes, dataBytes, chunkSize, { signal, onProgress } = {}) {
     if (!this.connected) {
       throw new Error("Connect the projector first.");
     }
     if (this.busy) {
       throw new Error("Another projector operation is already running.");
     }
-    if (!(payload instanceof Uint8Array) || payload.length !== RGB565_OUTPUT_BYTES) {
-      throw new Error("Prepared picture payload is invalid.");
-    }
+
+    const totalChunks = Math.ceil(dataBytes.length / chunkSize);
 
     this.busy = true;
+    let ackCount = 0;
+    let stallSkips = 0;
+    let sawAnyAck = false;
+    let doneReceived = false;
+    let fallbackMode = false;
+    let carry = "";
+    let wakeWaiter = null;
+    let lastReported = 0;
+
+    const notifyWaiter = () => {
+      if (wakeWaiter) {
+        const resolve = wakeWaiter;
+        wakeWaiter = null;
+        resolve();
+      }
+    };
+
+    const waitForSignalOrTimeout = (timeoutMs) => {
+      if (signal && signal.aborted) {
+        return Promise.reject(createAbortError());
+      }
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          if (signal) signal.removeEventListener("abort", onAbort);
+          if (wakeWaiter === onWake) wakeWaiter = null;
+        };
+        const onWake = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(true);
+        };
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(createAbortError());
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(false);
+        }, timeoutMs);
+        wakeWaiter = onWake;
+        if (signal) {
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+      });
+    };
+
+    const reportProgress = (completed) => {
+      if (typeof onProgress === "function" && completed > lastReported) {
+        lastReported = completed;
+        onProgress(completed, totalChunks);
+      }
+    };
+
+    this._transferDisconnectHook = notifyWaiter;
+    this._transferNotificationHook = (dataView) => {
+      const text = decodeAscii(dataView);
+      if (!text) return;
+
+      const combined = carry + text;
+      let okHits = 0;
+      let idx = 0;
+      while ((idx = combined.indexOf("OK", idx)) !== -1) {
+        okHits += 1;
+        idx += 2;
+      }
+      if (combined.includes("Done")) {
+        doneReceived = true;
+      }
+
+      // Preserve any trailing partial prefix of "OK" or "Done" across split packets.
+      const tail = combined.slice(-3);
+      if (tail.endsWith("Don")) carry = "Don";
+      else if (tail.endsWith("Do")) carry = "Do";
+      else if (tail.endsWith("D")) carry = "D";
+      else if (tail.endsWith("O")) carry = "O";
+      else carry = "";
+
+      if (okHits > 0) {
+        ackCount += okHits;
+        sawAnyAck = true;
+      }
+      if (okHits > 0 || doneReceived) {
+        notifyWaiter();
+      }
+    };
+
     try {
       if (signal && signal.aborted) {
         throw createAbortError();
       }
-      await this._writeBytes(SEND_IMAGE_COMMAND);
+      await this._writeBytes(commandBytes);
 
-      for (let line = 0; line < NATIVE_HEIGHT; line += 1) {
+      for (let chunk = 0; chunk < totalChunks; chunk += 1) {
         if (signal && signal.aborted) {
           throw createAbortError();
         }
-        const start = line * RGB565_LINE_BYTES;
-        const end = start + RGB565_LINE_BYTES;
-        await this._writeBytes(payload.subarray(start, end));
-        if (typeof onProgress === "function") {
-          onProgress(line + 1, NATIVE_HEIGHT);
+
+        // Windowed OK-ACK flow control for writeWithoutResponse mode.
+        while (
+          this.useWriteWithoutResponse
+          && !fallbackMode
+          && (chunk - (ackCount + stallSkips)) >= MAX_IN_FLIGHT
+        ) {
+          if (!this.connected) {
+            throw new Error("Projector disconnected during transfer.");
+          }
+          const waitMs = sawAnyAck ? ACK_STALL_TIMEOUT_MS : ACK_FALLBACK_MS;
+          const woke = await waitForSignalOrTimeout(waitMs);
+          if (!woke) {
+            if (!sawAnyAck) {
+              // No notifications arrived (e.g. startNotifications failed); pace manually.
+              fallbackMode = true;
+            } else {
+              // Mid-stream missed/delayed OK: advance window without stalling every chunk.
+              stallSkips += 1;
+              if (stallSkips >= 3) {
+                fallbackMode = true;
+              }
+            }
+            break;
+          }
         }
-        await sleepAbortable(LINE_DELAY_MS, signal);
+
+        const start = chunk * chunkSize;
+        const end = Math.min(start + chunkSize, dataBytes.length);
+        await this._writeBytes(dataBytes.subarray(start, end));
+
+        const sentChunks = chunk + 1;
+        if (sentChunks < totalChunks || !this.useWriteWithoutResponse || fallbackMode || doneReceived) {
+          reportProgress(sentChunks);
+        } else if (totalChunks > 1) {
+          reportProgress(totalChunks - 1);
+        }
+
+        if (this.useWriteWithoutResponse && fallbackMode) {
+          await sleepAbortable(FALLBACK_LINE_DELAY_MS, signal);
+        }
+      }
+
+      // Wait briefly for the projector's final "Done" notification before resolving 100%.
+      if (this.useWriteWithoutResponse && !fallbackMode && !doneReceived) {
+        const doneDeadline = Date.now() + DONE_TIMEOUT_MS;
+        while (this.useWriteWithoutResponse && !fallbackMode && !doneReceived && this.connected) {
+          const remaining = doneDeadline - Date.now();
+          if (remaining <= 0) break;
+          const woke = await waitForSignalOrTimeout(remaining);
+          if (!woke) break;
+        }
+      }
+
+      if (this.connected || doneReceived || fallbackMode || !this.useWriteWithoutResponse) {
+        reportProgress(totalChunks);
       }
     } finally {
+      this._transferNotificationHook = null;
+      this._transferDisconnectHook = null;
       this.busy = false;
     }
+  }
+
+  async sendImage(payload, { signal, onProgress } = {}) {
+    if (!(payload instanceof Uint8Array) || payload.length !== RGB565_OUTPUT_BYTES) {
+      throw new Error("Prepared picture payload is invalid.");
+    }
+    await this._streamRgb565(SEND_IMAGE_COMMAND, payload, RGB565_LINE_BYTES, {
+      signal,
+      onProgress,
+    });
+  }
+
+  async sendPartialImage(rect, rectPayload, { signal, onProgress } = {}) {
+    if (!rect || typeof rect !== "object") {
+      throw new Error("Partial image rectangle is required.");
+    }
+    const { x, y, w, h } = rect;
+    if (
+      !Number.isInteger(x) || !Number.isInteger(y)
+      || !Number.isInteger(w) || !Number.isInteger(h)
+      || x < 0 || x >= NATIVE_WIDTH
+      || y < 0 || y >= NATIVE_HEIGHT
+      || w < 1 || w > NATIVE_WIDTH - x
+      || h < 1 || h > NATIVE_HEIGHT - y
+    ) {
+      throw new Error(`Invalid partial image rectangle: (${x}, ${y}, ${w}, ${h}).`);
+    }
+    const expectedBytes = w * h * 2;
+    if (!(rectPayload instanceof Uint8Array) || rectPayload.length !== expectedBytes) {
+      throw new Error(`Invalid partial image payload length (expected ${expectedBytes} bytes).`);
+    }
+
+    const command = new Uint8Array([0x17, 0x00, 0x02, 0x00, x, y, w, h]);
+    await this._streamRgb565(command, rectPayload, PARTIAL_CHUNK_BYTES, {
+      signal,
+      onProgress,
+    });
   }
 
   async sendCommand(action) {
@@ -315,5 +574,48 @@ export class BleProjector {
     } finally {
       this.busy = false;
     }
+  }
+
+  async writeRaw(bytes) {
+    if (!this.connected) {
+      throw new Error("Connect the projector first.");
+    }
+    if (this.busy) {
+      throw new Error("Wait for the current transfer to finish.");
+    }
+    this.busy = true;
+    try {
+      await this._writeBytes(bytes);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async getServicesSummary() {
+    if (!this.connected || !this.server) {
+      throw new Error("Connect the projector first.");
+    }
+    const services = await this.server.getPrimaryServices();
+    const summary = [];
+    for (const service of services) {
+      const entry = { serviceUuid: service.uuid, characteristics: [] };
+      try {
+        const chars = await service.getCharacteristics();
+        for (const ch of chars) {
+          const p = ch.properties || {};
+          const props = [];
+          if (p.read) props.push("read");
+          if (p.write) props.push("write");
+          if (p.writeWithoutResponse) props.push("writeNoResp");
+          if (p.notify) props.push("notify");
+          if (p.indicate) props.push("indicate");
+          entry.characteristics.push({ uuid: ch.uuid, properties: props });
+        }
+      } catch (err) {
+        entry.error = (err && err.message) || String(err);
+      }
+      summary.push(entry);
+    }
+    return summary;
   }
 }

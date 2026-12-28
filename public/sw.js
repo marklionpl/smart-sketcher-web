@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-sketcher-v3";
+const CACHE_NAME = "smart-sketcher-v6";
 const PRECACHE_URLS = [
   "/",
   "/pl/",
@@ -6,10 +6,13 @@ const PRECACHE_URLS = [
   "/app.js",
   "/ble-projector.js",
   "/image-processor.js",
+  "/step-renderer.js",
   "/manifest.webmanifest",
+  "/library/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon.svg",
+  "/icons/models-silhouettes.svg",
   "/fonts/inter-latin-400-normal.woff2",
   "/fonts/inter-latin-500-normal.woff2",
   "/fonts/inter-latin-600-normal.woff2",
@@ -44,6 +47,57 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.type !== "CACHE_URLS" || !Array.isArray(data.urls)) return;
+  const port = event.ports && event.ports[0];
+
+  const validUrls = data.urls.filter((rawUrl) => {
+    if (typeof rawUrl !== "string") return false;
+    try {
+      const parsed = new URL(rawUrl, self.location.origin);
+      return parsed.origin === self.location.origin;
+    } catch {
+      return false;
+    }
+  });
+
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      let done = 0;
+      let failed = 0;
+      const total = validUrls.length;
+
+      for (const rawUrl of validUrls) {
+        try {
+          const existing = await cache.match(rawUrl);
+          if (!existing) {
+            const response = await fetch(rawUrl);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await cache.put(rawUrl, response);
+          }
+        } catch {
+          failed += 1;
+        }
+        done += 1;
+        if (port) {
+          port.postMessage({ type: "CACHE_PROGRESS", done, total });
+        }
+      }
+
+      if (port) {
+        port.postMessage({
+          type: "CACHE_DONE",
+          cached: total - failed,
+          total,
+          failed,
+        });
+      }
+    })()
+  );
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -54,7 +108,7 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response && response.status === 200) {
+        if (response && response.status === 200 && !response.redirected) {
           const clone = response.clone();
           event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)));
         }
